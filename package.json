@@ -1,0 +1,18 @@
+{
+  "name": "agent-watch-local",
+  "version": "1.1.0",
+  "private": true,
+  "description": "Local macOS terminal for Codex sessions and interactive shells",
+  "scripts": {
+    "build": "./build.sh",
+    "test": "node --test Tests/*.test.cjs && node Tests/live.cjs && node Tests/writer.cjs && node Tests/paginated.cjs && node Tests/ui.cjs && Tests/native.sh",
+    "test:window": "Tests/window.sh"
+  },
+  "devDependencies": {
+    "@napi-rs/canvas": "0.1.100",
+    "jsdom": "30.1.1"
+  },
+  "engines": {
+    "node": "^24.15.0 || >=26.0.0"
+  }
+}
