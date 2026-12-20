@@ -1,0 +1,22 @@
+# Generated macOS builds
+.build/
+*.app/
+Agent-Watch-macOS.zip
+*.dSYM/
+
+# Development dependencies and runtime state
+node_modules/
+__pycache__/
+*.py[cod]
+*.log
+.DS_Store
+._*
+
+# Local environment, sessions and signing material
+.env
+.env.*
+!.env.example
+.codex/
+*.p12
+*.p8
+*.mobileprovision
