@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>Agent Watch</string>
+  <key>CFBundleDisplayName</key><string>Agent Watch</string>
+  <key>CFBundleExecutable</key><string>AgentWatch</string>
+  <key>CFBundleIconFile</key><string>Office.icns</string>
+  <key>CFBundleIdentifier</key><string>local.agentwatch.terminal</string>
+  <key>CFBundleShortVersionString</key><string>1.1.0</string>
+  <key>CFBundleVersion</key><string>3</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>LSMinimumSystemVersion</key><string>13.0</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSPrincipalClass</key><string>NSApplication</string>
+  <key>NSHumanReadableCopyright</key><string>Agent Watch · Local Codex terminal</string>
+  <key>NSDesktopFolderUsageDescription</key><string>Use Desktop projects you select as the working directory for Codex and terminal processes.</string>
+  <key>NSDocumentsFolderUsageDescription</key><string>Open Documents projects you choose for Codex or a shell.</string>
+  <key>NSDownloadsFolderUsageDescription</key><string>Use projects you select in Downloads.</string>
+</dict>
+</plist>

@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; connect-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Watch</title>
+<link rel="stylesheet" href="vendor/xterm.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="top">
+  <div id="windowName">
+    <svg viewBox="0 0 16 16" class="alien" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M3 1h2v2h6V1h2v2h-1v2h2v2h2v5h-2V9h-1v4h-2v2H9v-2H7v2H5v-2H3V9H2v3H0V7h2V5h2V3H3zm1 6v3h2V7zm6 0v3h2V7z"/></svg>
+    Agent Watch
+  </div>
+  <div class="grow drag"></div>
+  <button id="attention" class="warn" hidden></button>
+  <span id="connection" class="tiny"><i class="dot"></i>Connecting</span>
+  <button id="reconnect" hidden>Reconnect</button>
+  <i class="divider"></i>
+  <button data-action="sessions" data-icon="left" title="Toggle sessions  ⌘B"></button>
+  <button data-action="shell" data-icon="terminal" title="Toggle shell  ⌘J"></button>
+  <button data-action="office" data-icon="right" title="Toggle office  ⇧⌘O"></button>
+</header>
+<div id="workspace">
+  <nav>
+    <div class="bar"><h2>Sessions</h2><div class="grow"></div>
+      <button data-icon="refresh" data-action="refresh" title="Refresh sessions and usage  ⌘R"></button>
+      <button class="primary" data-icon="plus" data-action="new" title="New session  ⌘N"></button>
+    </div>
+    <div class="nav-in">
+      <label class="search"><span data-icon="search"></span><input id="query" autocomplete="off" placeholder="Find a session" aria-label="Find a session"><kbd>⌘K</kbd></label>
+    </div>
+    <div id="threadList" class="scroll"></div>
+    <div id="usage">
+      <div class="line"><h3>Usage remaining</h3><div class="grow"></div><button id="usageRefresh" data-icon="refresh" title="Refresh usage"></button></div>
+      <select id="buckets" hidden aria-label="Usage bucket"></select>
+      <div id="limits"></div>
+    </div>
+  </nav>
+  <div id="navResize" class="resize" role="separator" aria-label="Resize sessions"></div>
+  <main>
+    <section id="conversation">
+      <div class="bar"><span class="accent" data-icon="prompt"></span><h2 id="subject">New session</h2><div class="grow"></div>
+        <button data-action="find" data-icon="search" title="Find in terminal  ⌘F"></button>
+        <button id="folder" data-action="choose" title="Choose a project for a new session  ⌘O"><span data-icon="folder"></span><span id="cwd">Project</span></button>
+      </div>
+      <div id="alert" role="status" hidden></div>
+      <section id="writerNotice" role="status" hidden>
+        <strong>Another Codex process owns this chat</strong>
+        <p>Your draft is still here. Retry after the other process releases the chat, or continue in a new branch with the same history.</p>
+        <div class="line"><button id="fork" class="primary">Continue in a branch</button><button id="retry">Retry send</button></div>
+      </section>
+      <div id="feed" class="scroll" tabindex="0" aria-label="Session history"></div>
+      <button id="jump" hidden>↓ Latest</button>
+      <section id="request" class="scroll" hidden></section>
+      <div id="compose">
+        <section id="palette" aria-label="Prompt tools" hidden>
+          <div class="line palette-head">
+            <h3 id="paletteTitle"></h3><span id="paletteCount" class="tiny"></span>
+            <span class="grow"></span>
+            <button id="copyResult" class="tiny" hidden>Copy</button>
+            <button id="closePalette" data-icon="close" title="Dismiss  Esc" tabindex="-1"></button>
+          </div>
+          <div id="choices" role="listbox" aria-labelledby="paletteTitle" class="scroll" hidden></div>
+          <div id="toolResult" class="scroll" aria-live="polite" hidden></div>
+          <div id="paletteHint" class="line tiny"></div>
+        </section>
+        <div id="busy" class="line" hidden><i class="dot"></i><span class="grow"></span><button id="interrupt" title="Interrupt turn">■ Stop</button></div>
+        <div id="references" class="line" aria-label="Prompt references" hidden></div>
+        <div class="editor">
+          <b>❯</b>
+          <textarea id="draft" rows="1" placeholder="Ask Codex anything…" aria-label="Prompt Codex" aria-autocomplete="list" aria-controls="choices" aria-haspopup="listbox" aria-describedby="inputHelp" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off"></textarea>
+          <button id="send" class="primary" data-icon="send" title="Send  ↵"></button>
+        </div>
+        <div class="line hints">
+          <button id="promptCommands" title="Browse commands  /" aria-label="Commands">/</button>
+          <button id="promptSkills" title="Skills, apps and plugins  $" aria-label="Skills, apps and plugins">$</button>
+          <button id="promptFiles" title="Mention a project file  @" aria-label="Mention a file">@</button>
+          <button id="mode" hidden title="Leave plan mode">Plan ×</button>
+          <button id="model" title="Choose model and reasoning effort"></button>
+          <div class="grow"></div><span>⇧↵ newline</span><button data-action="shell">⌘J shell</button>
+        </div>
+        <span id="inputHelp" class="sr-only">Type slash for commands, dollar for skills and apps, or at for files. Use arrow keys, Tab or Return to choose, Escape to dismiss.</span>
+      </div>
+    </section>
+    <div class="resize" id="shellResize" hidden role="separator" aria-label="Resize shell"></div>
+    <section id="console" hidden>
+      <div class="bar"><span data-icon="terminal"></span><h2>Shell</h2><div class="grow"></div>
+        <button data-icon="split" data-action="splitRight" title="Split right  ⌘D"></button>
+        <button data-icon="below" data-action="splitBelow" title="Split below  ⇧⌘D"></button>
+        <button data-icon="expand" data-action="maximize" title="Expand or restore shell"></button>
+        <button data-icon="down" data-action="shell" title="Hide shell  ⌘J"></button>
+      </div>
+      <div id="terminals"></div>
+    </section>
+    <div id="finder" class="line" hidden>
+      <input id="findText" type="search" placeholder="Find text" aria-label="Find in terminal">
+      <span id="found" class="tiny"></span>
+      <button data-icon="up" id="prev" title="Previous"></button>
+      <button data-icon="down" id="next" title="Next"></button>
+      <button data-icon="close" id="dismiss" title="Close search"></button>
+    </div>
+  </main>
+  <div id="officeResize" class="resize" role="separator" aria-label="Resize office"></div>
+  <aside>
+    <div class="bar"><span data-icon="office"></span><h2>Office</h2><div class="grow"></div><span class="tiny" id="headCount"></span>
+      <button id="motion" data-icon="pause" title="Pause office animation"></button>
+      <button data-action="expand" data-icon="expand" title="Expand or restore office  ⌘3"></button>
+    </div>
+    <div class="scroll office-body">
+      <div id="scene">
+        <canvas id="room" width="288" height="208" aria-label="Pixel art office"></canvas>
+      </div>
+      <div class="line team"><h3>Agents</h3><div class="grow"></div>
+        <div class="line" id="pages" hidden><button id="backPage" data-icon="prev" title="Previous desks"></button>
+          <span class="tiny" id="page"></span><button id="nextPage" data-icon="next" title="Next desks"></button></div>
+      </div>
+      <div id="agents"></div>
+      <div id="inspector"></div>
+    </div>
+  </aside>
+</div>
+<footer>
+  <span data-icon="folder"></span><span id="location" class="ellipsis"></span>
+  <span id="branch" class="line"></span><span class="grow"></span>
+  <button id="total" class="tiny"></button><span id="tokens"></span><span id="quota"></span>
+</footer>
+<dialog id="confirm"><h2></h2><p></p><div class="line"><div class="grow"></div><button id="cancel">Cancel</button><button class="danger" id="accept">Close shell</button></div></dialog>
+<script src="vendor/marked.js"></script>
+<script src="vendor/xterm.js"></script>
+<script src="vendor/addon-search.js"></script>
+<script src="model.js"></script>
+<script src="office.js"></script>
+<script src="shells.js"></script>
+<script src="transcript.js"></script>
+<script src="completions.js"></script>
+<script src="composer.js"></script>
+<script src="commands.js"></script>
+<script src="app.js"></script>
+</body></html>
