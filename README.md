@@ -1,0 +1,117 @@
+# Agent Watch
+
+A standalone macOS terminal for Codex. Switch conversations on the left, work in the agent terminal in the center, and select a desk in the pixel office to inspect a task. Open a real zsh shell below the conversation whenever you need one.
+
+## Quick start
+
+Use macOS 13 or later with the Xcode Command Line Tools and the [Codex CLI](https://developers.openai.com/codex/cli/). From the root of a fresh checkout, run
+
+```sh
+./build.sh
+open "Agent Watch.app"
+```
+
+The script builds for your Mac and creates **Agent Watch.app** and **Agent-Watch-macOS.zip**. Both are local build products excluded from Git. The app is ad hoc signed and has no Apple notarization. After the first build, double-click the app to reopen it.
+
+Agent Watch uses the Codex CLI already installed on your Mac. It looks in `~/.local/bin`, Homebrew locations, then PATH. For a custom installation set `AGENT_WATCH_CODEX` to the full executable path when launching the binary. Use the same Codex home and account as your other client. If sign-in is required, press **⌘J**, run `codex login`, then press **⌘R**. If the running server still reports you as signed out, quit and reopen the app.
+
+## First run
+
+1. Choose an existing local session, or press **⌘O** to pick a folder for a new conversation. **⌘N** starts a draft in the current project. Codex creates the thread when you send the first message.
+2. Type in the agent prompt and press **Return**. **Shift Return** inserts a line break. During a running turn you can send a follow-up or press **Stop**.
+3. To see the office at work, try “Use two subagents to review the project structure and the test coverage separately. Report back without editing files.” This starts real work and can consume usage.
+4. Click any character or agent row to inspect the assignment and latest recorded activity. The office shows the lead and three subagents per page. Select the page arrows to see more. The small pause button pauses animation only.
+5. Press **⌘J** for an interactive shell. Shell processes, unsent drafts and their selected references stay with their session while the window stays open.
+
+| Shortcut | Action |
+| --- | --- |
+| ⌘K | Find sessions by title or project |
+| ⌘N / ⌘O | New session / choose a project |
+| ⌘B / ⇧⌘O | Toggle sessions / pixel office |
+| ⌘1 / ⌘2 / ⌘3 | Focus / workspace / expanded office |
+| ⌘J | Show or hide the current session’s shells |
+| ⌘D / ⇧⌘D | Split shell right / below |
+| ⇧⌘W | Close the focused shell |
+| ⌘F | Search loaded messages or focused shell scrollback |
+| ⌘R | Refresh sessions, history and usage |
+| ⌘= / ⌘− / ⌘0 | Adjust or reset text size |
+
+Drag pane boundaries to resize them. You can open four shells per conversation, up to 20 total. Hiding the shell drawer keeps the shell running. Closing a live shell asks for confirmation. Quitting closes your terminals and the app’s connection to Codex. A standalone server exits with the app. The shared Codex daemon stays running. Save work first.
+
+## Prompt commands and mentions
+
+Type **/** at the start of your prompt to open the command menu. Use **↑ ↓** to navigate, **Tab** to complete a command without running it, **Return** to run it, and **Esc** to dismiss the menu. You can also click the small **/**, **$** and **@** buttons under the prompt. Try `/status` first. It shows the session and remaining usage without starting a model turn.
+
+- Type **$** within a prompt to search enabled skills, callable apps and installed plugins. Choose a result to bind its exact identity, then keep writing. For example, choose a skill and type “review this function.” The selection travels with the prompt as a Codex skill or mention input.
+- Type **@** for the project root or **@** followed by part of a filename to search nested paths. Choose a result with Tab, Return or a click. Tab on a folder without spaces searches inside it. A file mention inserts a relative path. Selecting a PNG, JPEG, WebP or GIF attaches a local image for the next submission. Remove a reference using its **×** button or by editing the marker.
+- Type **!** followed by a shell command to request a local run. Review the native confirmation first. This uses Codex’s user shell with your full macOS permissions outside the agent sandbox. Cancel restores your draft. The interactive shell remains available with **⌘J**.
+
+| Task | Commands |
+| --- | --- |
+| Inspect the session | `/help`, `/status`, `/usage`, `/pwd`, `/mcp`, `/mcp verbose` |
+| Select tools and files | `/skills`, `/apps`, `/plugins`, `/mention` |
+| Choose settings | `/model`, `/fast`, `/plan`, `/default` |
+| Manage conversations | `/new [name]`, `/clear [name]`, `/resume [search]`, `/rename [name]`, `/fork`, `/compact` |
+| Inspect agents | `/agents` opens session search and `/subagents` selects a desk in the office |
+| Work with a project | `/cd` opens the project chooser, `/diff` shows staged and unstaged patches and lists untracked names, `/init` prepares an editable prompt, `/review [instructions]` starts or configures an inline review |
+| Manage goals | `/goal` shows the objective. Use `/goal <objective>`, `/goal edit`, `/goal pause`, `/goal resume` or `/goal clear` |
+| Navigate | `/copy`, `/find [text]`, `/shell`, `/refresh` |
+
+Model, effort, speed and mode selections apply on the next new turn in that chat. Fast mode can consume more usage. Send `/plan <prompt>` to start a planning turn directly. Use `/default` or the Plan badge to leave plan mode. Reviews, goal work and compaction may use model quota.
+
+These commands are implemented by Agent Watch using the [Codex app server](https://developers.openai.com/codex/app-server/) and local controls. The available subset differs from the [Codex CLI](https://developers.openai.com/codex/cli/slash-commands/). Unknown command names stay in the draft. Start a message with `//` to send a literal leading slash, for example `//status` to discuss the command itself.
+
+## Sending in existing chats
+
+Look at the connection label in the top bar.
+
+- **Codex · Shared** means Agent Watch has connected to the existing Codex daemon through the CLI’s local control channel. When the daemon owns a conversation, you can resume the same thread. A follow-up to an active turn uses its exact ID.
+- **Codex · Standalone** means no shared connection was established at launch, so Agent Watch started its own local server. It can still open new chats and resume released sessions.
+
+Codex permits one writer per thread. A chat can remain open in a different process even after a task says **Done**. If you see a writer warning, your unsent text stays in the composer. **Retry send** retries in the original chat after that process releases it. **Continue in a branch** creates an independent thread with the saved history and brings over your draft for review. Press Send to submit there. The app never silently forks or resends a prompt.
+
+## Sessions, approvals and usage
+
+- The app uses the local [Codex app server](https://developers.openai.com/codex/app-server/) via `codex app-server proxy` with WebSocket framing over the CLI’s Unix socket, with a standalone stdio fallback at startup. Session history, access to tools and model availability depend on that CLI and its configuration. Opening a transcript reads history. A conversation resumes on the first send. Standard input requests, per-command and per-file approvals, and turn-scoped permission requests are handled in the app. Connector-specific sign-in/forms may require the original client.
+- The session list covers local CLI, VS Code and app-server conversations returned by Codex. Load earlier sessions and messages on demand. Remote-only conversations and other clients’ unsaved views may be absent. Active sessions in another app are best effort. An active turn with no confirmed matching ID stays read-only until it finishes.
+- For recent listed sessions, the native bridge checks up to the final 512 KiB of the corresponding local rollout under `CODEX_HOME/sessions` for lifecycle and token counts. The bridge returns only numeric metadata and state from this check. The session transcript comes separately from Codex. Missing records, stale logs and background clients can delay activity updates.
+- Account usage displays **percentage remaining** for each window and local reset times supplied by Codex. A second usage bucket appears in a selector if available. A failed refresh marks older values as cached. A missing value is unavailable, never fabricated. **Context** is an estimate of the current conversation’s percentage used, based on reported token counts. It is separate from account usage.
+- The shells run as your macOS user and have their usual access. The Codex process uses its own configured permissions. There is no local web server. The UI uses bundled assets, renders supported Markdown without loading remote images, and asks before opening external HTTP links. It keeps pane preferences in macOS defaults. Codex and your shell manage their own session files and history.
+
+## Build and verify
+
+The macOS build uses Swift, AppKit, WebKit and a small C pseudo-terminal bridge. Run `./build.sh` with Xcode command line tools installed to rebuild for the current Mac. No npm, network access or package installation is needed for the app or the build. The script signs in a temporary directory and creates a ZIP before Desktop synchronization can add Finder metadata. If strict signature checking complains about FinderInfo in a synced folder, verify the extracted ZIP in a non-synced folder.
+
+To run the full non-graphical suite, use Python 3, Node.js 24.15 or later in the 24.x series (or Node.js 26+) and npm. Tests use the installed Codex CLI (tested with 0.179.0), isolated temporary homes and a synthetic local provider. They do not send a prompt to a paid model.
+
+```sh
+npm ci
+npm test
+```
+
+- `Tests/native.sh` exercises Swift ↔ Codex stdio, local Git diff handling, a real PTY and a pipe-only test peer for the shared transport.
+- `node --test Tests/*.test.cjs`, `node Tests/live.cjs`, `node Tests/paginated.cjs` and `node Tests/writer.cjs` check completion ranges, protocol requests, both history formats, conflicting writers and branch recovery.
+- `npm test` runs these checks and the DOM-based UI integration suite.
+- `Tests/window.sh` is a separate native smoke test for a logged-in Mac graphical session. It loads the WebKit interface without starting Codex. It requires access to the graphical desktop.
+
+## Contributing
+
+Keep each commit focused on one change and follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/). For example, a fix to draft handling could use `fix(composer): preserve drafts when switching sessions`. Run the tests and build locally before submitting a change. Keep session logs, credentials and generated app bundles out of Git.
+
+## Bundled dependencies
+
+The third-party browser libraries are MIT licensed. Their license files are included in `UI/vendor` and copied into the app. Runtime bundles omit external source map references.
+
+| Library | Version | Purpose |
+| --- | --- | --- |
+| @xterm/xterm | 6.1.0-beta.304 | Interactive terminal emulation |
+| @xterm/addon-search | 0.17.0-beta.301 | Shell scrollback search |
+| marked | 17.0.5 | Markdown tokenization |
+
+## Earlier experiments
+
+The old **Agent Watch.command** still opens the read-only Python timeline. It can also be run with `python3 watch.py --once`, `python3 watch.py --replay` or `python3 watch.py --parent ID_PREFIX --days 14`. It reads local JSONL session files, and shows the most recent group of overlapping runs. Stop it with Control-C.
+
+The [office prototype](office-prototype.html) and the illustration below show an earlier design with sample data. Open the app for real sessions and shells.
+
+![Early office concept showing a lead agent and three subagents working at their desks](office-concept.png)
