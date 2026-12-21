@@ -29,6 +29,33 @@ enum ControlSmoke {
         }
         channel.stop()
         print("ok • shared transport, split UTF-8, ping/pong, long and adjacent frames")
+
+        // The daemon starts later. A failed probe must leave stdio usable.
+        setenv("WATCH_TEST_TRANSPORT","unavailable",1)
+        var events = [[String:Any]]()
+        let connection = CodexConnection { events.append($0) }
+        func expect(_ type: String) -> [String:Any] {
+            NativeWait.until { !events.isEmpty }
+            let packet=events.removeFirst()
+            precondition(packet["type"] as? String == type)
+            return packet
+        }
+        connection.connect()
+        precondition(expect("connected")["shared"] as? Bool == false)
+        let first = connection.generation
+        connection.tryShared()
+        _ = expect("sharedUnavailable")
+        precondition(connection.generation == first)
+        connection.send(["id":1])
+        precondition(expect("rpc")["line"] as? String == #"{"id":1}"#)
+        setenv("WATCH_TEST_TRANSPORT","available",1)
+        connection.tryShared()
+        precondition(expect("connected")["shared"] as? Bool == true)
+        precondition(connection.generation != first)
+        connection.send(["id":2])
+        precondition(expect("rpc")["line"] as? String == #"{"id":2}"#)
+        connection.stop()
+        print("ok • late shared connection, standalone preserved on failed probe")
     }
 }
 

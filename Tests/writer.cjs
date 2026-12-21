@@ -9,7 +9,7 @@ require('../UI/model.js');
 require('../UI/completions.js');
 const home=fs.mkdtempSync(path.join(os.tmpdir(),'watch-offline-'));
 fs.writeFileSync(path.join(home,'config.toml'),[
-  'model_provider = "testonly"','model = "synthetic"',
+  'model_provider = "testonly"','model = "synthetic"','thread_unload_delay_secs = 1',
   '[model_providers.testonly]','name = "Offline test"',
   'base_url = "http://127.0.0.1:1/v1"','wire_api = "responses"',
   'request_max_retries = 0','stream_max_retries = 0'
@@ -32,6 +32,8 @@ async function connect(){
 const wait=()=>new Promise(r=>setTimeout(r,40));
 async function test(){
   const owner=await connect();
+  // The daemon can announce a session before the first turn creates a rollout.
+  const empty=await owner.rpc('thread/start',{cwd:home});
   const draft={local:true,cwd:home,nextSettings:{mode:'plan'}};
   const skills=await new WatchCompletions.Catalog(owner).skills(draft);
   const item=skills.find(s=>s.label==='$offline-demo');
@@ -45,6 +47,11 @@ async function test(){
   for(let i=0;i<50 && source.running;i++)await wait();
   assert.equal(source.running,null);
   const second=await connect();
+  const placeholder=second.upsert(empty.thread);
+  await second.history(placeholder);
+  assert.equal(placeholder.historyUnavailable,true);
+  assert.equal(placeholder.historyError,'');
+  assert.ok(!placeholder.attached);
   const thread=second.threads.get(source.id);
   assert.ok(thread);
   await second.history(thread);
@@ -58,7 +65,7 @@ async function test(){
   // A separate process must offer a non-destructive recovery instead of sending.
   await assert.rejects(second.send(thread,followUp),e=>e.code==='writerConflict');
   assert.equal(thread.writerConflict,true);
-  assert.equal(thread.attached,undefined);
+  assert.equal(thread.attached,false);
   const branch=await second.branch(thread);
   assert.notEqual(branch.id,thread.id);
   assert.equal(branch.forkedFromId,thread.id);
@@ -73,10 +80,20 @@ async function test(){
   assert.deepEqual(inputs(copy).sort(),[prompt,followUp].sort());
   assert.deepEqual(inputs(original),[prompt]);
   console.log('ok • shared resume, isolated writer conflict, history-preserving branch and original untouched');
-  await servers.shift()();
+  // Moving away from an idle session should eventually let another client
+  // write to that same ID without shutting the owning server down.
+  await owner.releaseIdle(source);
+  for(let i=0;i<100;i++){
+    const loaded=await owner.rpc('thread/loaded/list');
+    if(!loaded.data.includes(source.id))break;
+    await wait();
+  }
+  assert.ok(!(await owner.rpc('thread/loaded/list')).data.includes(source.id));
   await second.send(thread,'After original owner exits');
   assert.equal(thread.writerConflict,false);
-  console.log('ok • retry in original chat after writer releases it');
+  assert.equal(thread.id,source.id);
+  assert.equal((await owner.rpc('thread/loaded/list')).data.includes(empty.thread.id),true);
+  console.log('ok • unavailable placeholder and same-chat retry after idle release with both servers open');
 }
 test().catch(e=>{console.error(e.message.replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/g,'<thread>'));process.exitCode=1;})
   .finally(async()=>{await Promise.all(servers.map(close=>close()));fs.rmSync(home,{recursive:true,force:true});});

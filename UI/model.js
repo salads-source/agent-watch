@@ -87,6 +87,8 @@
   }
   const agentState = {pendingInit:'working',running:'working',interrupted:'stopped',completed:'done',errored:'failed',shutdown:'stopped',notFound:'unknown'};
   const terminalState = {completed:'done',interrupted:'stopped',failed:'failed'};
+  const unloaded = error => /\bthread not (?:loaded|found)\b/i.test(error.message);
+  const noHistory = error => unloaded(error) || /no rollout found for thread|missing source rollout/i.test(error.message);
   // Keep only supported public items. Hidden reasoning and raw tool payloads never enter the transcript.
   function publicItem(item) {
     if (!item?.id || !['userMessage','agentMessage','plan'].includes(item.type) && !itemDescription(item)) return null;
@@ -174,6 +176,11 @@
       }
       this.pending.clear();
       for (const t of this.threads.values()) {
+        if(t.writerConflict){
+          t.writerConflict=false;
+          t.error='';
+          t.branchError='';
+        }
         t.attached = false;
         t.running = null;
         t.status = {type:'notLoaded'};
@@ -240,7 +247,16 @@
         case 'thread/settings/updated': this.settings(t,p.threadSettings);break;
         case 'thread/goal/updated': t.goal=p.goal;break;
         case 'thread/goal/cleared': t.goal=null;break;
-        case 'thread/status/changed': t.status = p.status; break;
+        case 'thread/closed':
+        case 'thread/status/changed':
+          t.status = method==='thread/closed' ? {type:'notLoaded'} : p.status;
+          if(t.status.type==='notLoaded'){
+            t.attached=false;
+            t.running=null;
+            t.remote=false;
+            if(t.agentState==='working')t.agentState='unknown';
+          }
+          break;
         case 'thread/tokenUsage/updated': t.usage = p.tokenUsage; break;
         case 'turn/started':
           this.begin(t,p.turn);
@@ -311,6 +327,7 @@
         meta.agentNickname ||= spawn.agent_nickname;
       }
       if (t.running && meta.status?.type === 'notLoaded') delete meta.status;
+      if (meta.status?.type === 'notLoaded') t.attached=false;
       if (!meta.preview && t.preview) delete meta.preview;
       Object.assign(t,meta);
       this.threads.set(t.id,t);
@@ -325,6 +342,8 @@
       return turn;
     }
     begin(t,turn) {
+      t.historyUnavailable=false;
+      t.historyError='';
       // A fast turn can finish before the original turn/start response arrives.
       const existing = this.turn(t,turn.id);
       if (terminalState[existing.status]) return;
@@ -452,13 +471,37 @@
       } catch(e) { this.listError = e.message; this.change('list'); }
       finally { this.polling = false; }
     }
+    async releaseIdle(t) {
+      // Unsubscribe only this connection. Codex controls the grace period
+      // and keeps the thread loaded if another subscriber still needs it.
+      if(!this.connected || !t?.attached || t.sending || t.branching || t.running ||
+         t.remote || t.status?.type==='active' || t.ephemeral ||
+         [...this.requests.values()].some(r=>r.params.threadId===t.id))return;
+      // A quick return to the chat must resume even while the reply is in flight.
+      t.attached=false;
+      t.changedOnDisk=true;
+      try { await this.rpc('thread/unsubscribe',{threadId:t.id}); }
+      catch { /* A future resume is safe even if unsubscribe was unavailable. */ }
+    }
+    async readPage(t,older) {
+      try {
+        return await this.rpc('thread/turns/list',{threadId:t.id,limit:t.parentThreadId ? 1 : 8,
+          sortDirection:'desc',itemsView:'full',cursor:older?t.older:null});
+      } catch(error) {
+        if(older || !unloaded(error) || t.running || !this.connected)throw error;
+        // Reading history must never claim the writer just by selecting a chat.
+        // A full read returns chronological turns, unlike the descending page.
+        const {thread}=await this.rpc('thread/read',{threadId:t.id,includeTurns:true});
+        if(thread?.id!==t.id || !Array.isArray(thread.turns))throw error;
+        return {data:thread.turns.slice().reverse(),nextCursor:null};
+      }
+    }
     async history(t,{older = false, quiet = false} = {}) {
       if (!t || t.loading || !this.connected || t.local) return;
       t.loading = true;
       if (!quiet) this.change('loading',t.id);
       try {
-        const page = await this.rpc('thread/turns/list',{threadId:t.id,limit:t.parentThreadId ? 1 : 8,
-          sortDirection:'desc',itemsView:'full',cursor:older?t.older:null});
+        const page = await this.readPage(t,older);
         if (!older && t.running) return;
         const chronological = page.data.slice().reverse();
         mergeTurns(t,chronological);
@@ -478,8 +521,15 @@
         t.syncedAt = now();
         t.changedOnDisk=false;
         t.historyError = '';
+        t.historyUnavailable=false;
       } catch(e) {
-        if (!quiet || !t.turns.length) t.historyError = e.message;
+        if (!older && t.running)return;
+        if (!quiet || !t.turns.length) {
+          const missing=noHistory(e);
+          t.historyUnavailable=!older && !t.turns.length && missing;
+          t.historyError=!missing ? e.message : t.historyUnavailable ? '' :
+            'Codex could not refresh this chat. Showing the messages already loaded.';
+        }
       } finally { t.loading = false; this.change('history',t.id); }
     }
     targetTurn(t) {
@@ -549,16 +599,8 @@
             t.name=old.name;
           }
         } else if (!t.attached) {
-          let result;
-          try {
-            result = await this.rpc('thread/resume',{threadId:t.id,excludeTurns:true});
-          } catch (error) {
-            if (!/already has an active writer/i.test(error.message)) throw error;
-            t.writerConflict=true;
-            const conflict=new Error('Another Codex process owns this chat. Your message was not sent.');
-            conflict.code='writerConflict';
-            throw conflict;
-          }
+          const result = await this.rpc('thread/resume',{threadId:t.id,excludeTurns:true});
+          if(result.thread?.id!==t.id)throw new Error('Codex did not reopen the selected chat.');
           t.writerConflict=false;
           this.upsert(result.thread);
           this.settings(t,result);
@@ -610,7 +652,21 @@
           if(requestedMode)t.mode=requestedMode;
           this.begin(t,turn);
         }
-      } catch(e) { t.error = e.message; t.sendingText = ''; throw e; }
+      } catch(e) {
+        // Never replay a failed send. A later explicit retry must reattach.
+        t.sendingText='';
+        if(/already has an active writer/i.test(e.message)){
+          t.attached=false;
+          t.writerConflict=true;
+          e=Object.assign(new Error('Another Codex process owns this chat. Your message was not sent.'),{code:'writerConflict'});
+        }else if(noHistory(e)){
+          t.attached=false;
+          if(!t.turns.length)t.historyUnavailable=true;
+          e=new Error('Codex could not reopen this chat. Your draft is still here.');
+        }
+        t.error=e.message;
+        throw e;
+      }
       finally { t.sending = false; this.change('thread',t.id); }
       return t;
     }

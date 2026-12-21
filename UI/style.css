@@ -213,7 +213,7 @@ dialog::backdrop{background:#07070ba6}
 #writerNotice p{margin:4px 0 9px}
 #writerNotice .line{flex-wrap:wrap}
 #writerNotice button{padding:5px 10px}
-#retry{color:var(--ink)}
+#writerNotice button.primary{color:var(--ink)}
 
 /* Composer tools stay anchored to the prompt while the transcript streams. */
 #compose{position:relative;min-width:0}

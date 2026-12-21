@@ -68,7 +68,13 @@ Look at the connection label in the top bar.
 - **Codex · Shared** means Agent Watch has connected to the existing Codex daemon through the CLI’s local control channel. When the daemon owns a conversation, you can resume the same thread. A follow-up to an active turn uses its exact ID.
 - **Codex · Standalone** means no shared connection was established at launch, so Agent Watch started its own local server. It can still open new chats and resume released sessions.
 
-Codex permits one writer per thread. A chat can remain open in a different process even after a task says **Done**. If you see a writer warning, your unsent text stays in the composer. **Retry send** retries in the original chat after that process releases it. **Continue in a branch** creates an independent thread with the saved history and brings over your draft for review. Press Send to submit there. The app never silently forks or resends a prompt.
+Two windows can use the same chat when they share the Codex server that owns it. A separate server can read a saved conversation while the original server still holds its writer, even after the task says **Done**.
+
+- In standalone mode, **Connect to shared Codex** checks for a daemon that started after Agent Watch opened. Finish active turns and pending requests first. If the connection fails during the handshake, the standalone server stays open. Connecting never sends your draft.
+- **Retry in this chat** sends the draft to the original thread. If a separate server still owns it, close the chat in that client and allow time for Codex to release it. Agent Watch unsubscribes when you leave an idle chat, or when its background turn finishes. Codex controls the [unload delay after the last subscriber leaves](https://learn.chatgpt.com/docs/app-server).
+- **Continue in a branch** is optional. It creates an independent thread with the saved history and copies your draft for review. Press Send to submit there.
+
+If the history page is unavailable because the thread is unloaded, Agent Watch tries a read-only lookup before showing **Chat unavailable**. A newly opened chat may have no saved transcript until its first message. **Retry loading** checks again. **New chat here** opens a draft in the same project with your unsent text and references. It does not restore missing history or send anything.
 
 ## Sessions, approvals and usage
 

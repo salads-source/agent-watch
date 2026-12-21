@@ -21,9 +21,9 @@ final class WorkspaceWindow: NSWindow {
 final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMessageHandler, WKNavigationDelegate {
     private var window: NSWindow!
     private var view: WKWebView!
-    private var server: CodexProcess?
+    private lazy var server = CodexConnection { [weak self] packet in self?.post(packet) }
     private let activity = ActivityReader()
-    private var generation = 0
+    private var generation: Int { server.generation }
     private var terminals: [String: ShellSession] = [:]
     private var runningTurns = 0
     private var quitting = false
@@ -31,7 +31,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMess
     private let entry = Bundle.main.resourceURL!.appendingPathComponent("UI/index.html")
     private let methods: Set<String> = [
         "initialize", "initialized", "thread/list", "thread/read", "thread/start",
-        "thread/fork", "thread/resume", "thread/turns/list", "thread/items/list", "turn/start",
+        "thread/fork", "thread/resume", "thread/unsubscribe", "thread/turns/list", "thread/items/list", "turn/start",
         "turn/steer", "turn/interrupt", "account/rateLimits/read", "account/read",
         "fs/readDirectory", "fuzzyFileSearch", "skills/list", "app/installed", "app/read",
         "plugin/installed", "model/list", "thread/name/set", "thread/compact/start",
@@ -138,34 +138,6 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMess
                                  in: nil, in: .page, completionHandler: nil)
     }
 
-    private func connect(shared: Bool = true) {
-        generation += 1
-        let version = generation
-        server?.stop()
-        var didConnect = false
-        let next = CodexProcess(message: { [weak self] line in
-            guard let owner = self, owner.generation == version else { return }
-            owner.post(["type":"rpc", "line":line])
-        }, ended: { [weak self] error in
-            guard let owner = self, owner.generation == version else { return }
-            // Never silently reconnect or replay after initialization. A sent
-            // request may have been accepted even if the reply was lost.
-            if shared && !didConnect {
-                owner.connect(shared:false)
-            } else {
-                owner.post(["type":"offline","error":error])
-            }
-        })
-        server = next
-        do {
-            try next.start(shared:shared) { [weak self] in
-                guard let owner = self, owner.generation == version else { return }
-                didConnect = true
-                owner.post(["type":"connected","home":Environment.home,"shared":shared])
-            }
-        } catch { post(["type":"offline","error":error.localizedDescription]) }
-    }
-
     private func chooseDirectory() {
         let dialog = NSOpenPanel()
         dialog.canChooseFiles = false
@@ -219,7 +191,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMess
                 return
             }
             self.post(["type":"dispatched","id":id])
-            self.server?.send(request)
+            self.server.send(request)
         }
     }
 
@@ -266,9 +238,12 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMess
                 }
             }
             #else
-            connect()
+            server.connect()
             #endif
-        case "reconnect": connect()
+        case "reconnect": server.connect()
+        case "tryShared":
+            guard runningTurns == 0 else { post(["type":"sharedUnavailable"]); return }
+            server.tryShared()
         case "rpc":
             guard let request = packet["request"] as? [String:Any] else { return }
             if let method = request["method"] as? String {
@@ -296,7 +271,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMess
                     return
                 }
             } else if request["id"] == nil || (request["result"] == nil && request["error"] == nil) { return }
-            server?.send(request)
+            server.send(request)
         case "spawn","input","resize","close": shell(packet)
         case "activity":
             if let rows = packet["rows"] as? [[String:String]] {
@@ -349,7 +324,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMess
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         loaded = false
-        server?.stop()
+        server.stop()
         for terminal in terminals.values { terminal.stop() }
         runningTurns = 0
         webView.reload()
@@ -366,7 +341,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMess
             if alert.runModal() != .alertSecondButtonReturn { return .terminateCancel }
         }
         quitting = true
-        server?.stop()
+        server.stop()
         for terminal in terminals.values { terminal.stop() }
         return .terminateNow
     }
