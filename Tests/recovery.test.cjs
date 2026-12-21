@@ -34,6 +34,26 @@ test('an unloaded thread can fall back to saved turns without claiming the write
   assert.deepEqual(calls.map(c=>c.method),['thread/turns/list','thread/read']);
 });
 
+test('only a complete history refresh clears the earlier-page cursor',async()=>{
+  const {client,t,reply}=setup();
+  const first=client.history(t);
+  reply({data:[answer],nextCursor:'older'});
+  await first;
+
+  const refresh=client.history(t);
+  reply({data:[answer],nextCursor:'newer-boundary'});
+  await refresh;
+  assert.equal(t.older,'older');
+
+  const fallback=client.history(t);
+  reply(null,'thread not loaded: chat');
+  await tick();
+  reply({thread:{...thread,turns:[{id:'first',status:'completed',items:[]},answer]}});
+  await fallback;
+  assert.equal(t.turns.length,2);
+  assert.equal(t.older,null);
+});
+
 test('missing rollouts keep the draft and recover on a later read without creating a thread',async()=>{
   const {client,t,calls,reply}=setup();
   const read=client.history(t);
@@ -100,6 +120,7 @@ test('a mismatched read or resume never imports or sends to a different chat',as
 
 test('a live turn that starts during a fallback read wins over the old snapshot',async()=>{
   const {client,t,reply}=setup();
+  t.older='older';
   const read=client.history(t);
   reply(null,'thread not loaded: chat');
   await tick();
@@ -107,6 +128,7 @@ test('a live turn that starts during a fallback read wins over the old snapshot'
   reply({thread:{...thread,turns:[answer]}});
   await read;
   assert.equal(t.running,'live');
+  assert.equal(t.older,'older');
   assert.deepEqual(t.turns.map(turn=>turn.id),['live']);
 });
 

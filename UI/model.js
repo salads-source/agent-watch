@@ -493,7 +493,7 @@
         // A full read returns chronological turns, unlike the descending page.
         const {thread}=await this.rpc('thread/read',{threadId:t.id,includeTurns:true});
         if(thread?.id!==t.id || !Array.isArray(thread.turns))throw error;
-        return {data:thread.turns.slice().reverse(),nextCursor:null};
+        return {data:thread.turns.slice().reverse(),nextCursor:null,completeHistory:true};
       }
     }
     async history(t,{older = false, quiet = false} = {}) {
@@ -505,7 +505,9 @@
         if (!older && t.running) return;
         const chronological = page.data.slice().reverse();
         mergeTurns(t,chronological);
-        if (older || !t.syncedAt) t.older = page.nextCursor;
+        // Refreshing the newest page preserves the oldest loaded boundary.
+        // A complete read supersedes that boundary, even after an earlier sync.
+        if (page.completeHistory || older || !t.syncedAt) t.older = page.nextCursor;
         for (const turn of chronological) for (const item of turn.items || []) this.trackAgents(t,item,true);
         const latest = last(t.turns);
         if (!older && latest && !t.running) {
