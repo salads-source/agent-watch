@@ -9,6 +9,9 @@ const consoleProxy=new VirtualConsole();
 consoleProxy.on('jsdomError', e=>{errors.push(e);console.error('UI ERROR:',e.stack)});
 const dom=new JSDOM(source,{runScripts:'outside-only',pretendToBeVisual:true,virtualConsole:consoleProxy,url:'file://'+ui+'/index.html'});
 const w=dom.window,d=w.document,$=q=>d.querySelector(q),$$=q=>Array.from(d.querySelectorAll(q));
+const style=d.createElement('style');
+style.textContent=fs.readFileSync(path.join(ui,'style.css'),'utf8');
+d.head.append(style);
 w.matchMedia=()=>({matches:false,addListener(){},removeListener(){},addEventListener(){},removeEventListener(){}});
 w.ResizeObserver=class{observe(){}unobserve(){}disconnect(){}};
 w.structuredClone=structuredClone;w.TextDecoder=TextDecoder;w.TextEncoder=TextEncoder;
@@ -167,6 +170,8 @@ const run=async()=>{
   type('Keep my unsent text $test');await wait();key('Enter');$('#send').click();await wait();
   assert.equal($('#writerNotice').hidden,false);assert.equal(draft.value,'Keep my unsent text $test-tools ');
   assert.ok($('#retry').classList.contains('primary'));
+  assert.equal(w.getComputedStyle($('#retry')).color,w.getComputedStyle($('#send')).color,
+    'Retry must keep the primary button foreground on the accent background');
   assert.equal($('#useShared').hidden,true);
   assert.ok(!$('#alert').textContent.includes('active writer'));
   assert.ok(!events.some(e=>e.method==='thread/fork'||e.method==='turn/start'));
