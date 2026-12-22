@@ -109,10 +109,10 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMess
         shortcut(edit,"Find in Terminal", "f", "find")
         let layout = menu("View")
         shortcut(layout, "Toggle Sessions", "b", "sessions")
-        shortcut(layout, "Toggle Office", "o", "office", true)
+        shortcut(layout, "Toggle Agents", "o", "office", true)
         shortcut(layout, "Focus Agent", "1", "focus")
         shortcut(layout, "Show Workspace", "2", "workspace")
-        shortcut(layout, "Expand Office", "3", "expand")
+        shortcut(layout, "Expand Agents", "3", "expand")
         shortcut(layout, "Increase Text Size", "=", "larger")
         shortcut(layout, "Decrease Text Size", "-", "smaller")
         shortcut(layout, "Actual Text Size", "0", "resetFont")
@@ -233,8 +233,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMess
                   "layout":UserDefaults.standard.dictionary(forKey:"layout") ?? [:]])
             #if WINDOW_TEST
             DispatchQueue.main.asyncAfter(deadline: .now()+0.5) {
-                self.view.evaluateJavaScript("document.querySelectorAll('.desk').length") { value, _ in
-                    exit(value as? Int == 4 ? 0 : 4)
+                self.view.evaluateJavaScript("document.querySelectorAll('#agents .agent[aria-pressed=true]').length") { value, _ in
+                    exit(value as? Int == 1 ? 0 : 4)
                 }
             }
             #else

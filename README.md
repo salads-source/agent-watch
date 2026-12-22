@@ -1,8 +1,8 @@
 # Agent Watch
 
-A standalone macOS terminal for Codex. Switch conversations on the left, work in the agent terminal in the center, and select a desk in the pixel office to inspect a task. Open a real zsh shell below the conversation whenever you need one.
+A standalone macOS terminal for Codex. Switch conversations on the left, work in the agent terminal in the center, and compare parallel agent runs on the timeline. Open a real zsh shell below the conversation whenever you need one.
 
-![Agent Watch with sample sessions, a conversation, and three subagents in the pixel office](docs/workspace.png)
+![Agent Watch with sample sessions, a conversation, and three subagents on a shared timeline](docs/workspace.png)
 
 ## Quick start
 
@@ -21,16 +21,16 @@ Agent Watch uses the Codex CLI already installed on your Mac. It looks in `~/.lo
 
 1. Choose an existing local session, or press **⌘O** to pick a folder for a new conversation. **⌘N** starts a draft in the current project. Codex creates the thread when you send the first message.
 2. Type in the agent prompt and press **Return**. **Shift Return** inserts a line break. During a running turn you can send a follow-up or press **Stop**.
-3. To see the office at work, try “Use two subagents to review the project structure and the test coverage separately. Report back without editing files.” This starts real work and can consume usage.
-4. Click any character or agent row to inspect the assignment and latest recorded activity. The office shows the lead and three subagents per page. Select the page arrows to see more. The small pause button pauses animation only.
+3. To try the timeline, try “Use two subagents to review the project structure and the test coverage separately. Report back without editing files.” This starts real work and can consume usage.
+4. Select an agent to see its task, reply, actions and changed files. Press **⌘3** to expand the panel.
 5. Press **⌘J** for an interactive shell. Shell processes, unsent drafts and their selected references stay with their session while the window stays open.
 
 | Shortcut | Action |
 | --- | --- |
 | ⌘K | Find sessions by title, project or Git branch |
 | ⌘N / ⌘O | New session / choose a project |
-| ⌘B / ⇧⌘O | Toggle sessions / pixel office |
-| ⌘1 / ⌘2 / ⌘3 | Focus / workspace / expanded office |
+| ⌘B / ⇧⌘O | Toggle sessions / agents |
+| ⌘1 / ⌘2 / ⌘3 | Focus / workspace / expanded agents |
 | ⌘J | Show or hide the current session’s shells |
 | ⌘D / ⇧⌘D | Split shell right / below |
 | ⇧⌘W | Close the focused shell |
@@ -39,6 +39,14 @@ Agent Watch uses the Codex CLI already installed on your Mac. It looks in `~/.lo
 | ⌘= / ⌘− / ⌘0 | Adjust or reset text size |
 
 Drag pane boundaries to resize them. You can open four shells per conversation, up to 20 total. Hiding the shell drawer keeps the shell running. Closing a live shell asks for confirmation. Quitting closes your terminals and the app’s connection to Codex. A standalone server exits with the app. The shared Codex daemon stays running. Save work first.
+
+## Agent timeline
+
+The Agents panel compares the latest run of Codex and each direct subagent in this session. Each bar shows elapsed time on the same scale, including time waiting for input. The ruler starts at the earliest displayed run. Agents without usable timing data still show their status. The panel uses the history and live events available to this client.
+
+- Move across the timeline or focus a row and use **← / →** to count overlapping runs. **Esc** clears the cursor.
+- Use **↑ / ↓** or **Home / End** to move between agents. Press **Return** to inspect one. The list scrolls as the team grows.
+- **Activity** lists the most recent actions first. **Files** lists unique paths from recorded file changes. The expanded layout places the inspector beside the timeline when there is room.
 
 ## Prompt commands and mentions
 
@@ -54,7 +62,7 @@ Type **/** at the start of your prompt to open the command menu. Use **↑ ↓**
 | Select tools and files | `/skills`, `/apps`, `/plugins`, `/mention` |
 | Choose settings | `/model`, `/fast`, `/plan`, `/default` |
 | Manage conversations | `/new [name]`, `/clear [name]`, `/resume [search]`, `/rename [name]`, `/fork`, `/compact` |
-| Inspect agents | `/agents` opens session search and `/subagents` selects a desk in the office |
+| Inspect agents | `/agents` opens session search and `/subagents` opens the agent picker |
 | Work with a project | `/cd` opens the project chooser, `/diff` shows staged and unstaged patches and lists untracked names, `/init` prepares an editable prompt, `/review [instructions]` starts or configures an inline review |
 | Manage goals | `/goal` shows the objective. Use `/goal <objective>`, `/goal edit`, `/goal pause`, `/goal resume` or `/goal clear` |
 | Navigate | `/copy`, `/find [text]`, `/shell`, `/refresh` |
@@ -124,6 +132,4 @@ The third-party browser libraries are MIT licensed. Their license files are incl
 
 The old **Agent Watch.command** still opens the read-only Python timeline. It can also be run with `python3 watch.py --once`, `python3 watch.py --replay` or `python3 watch.py --parent ID_PREFIX --days 14`. It reads local JSONL session files, and shows the most recent group of overlapping runs. Stop it with Control-C.
 
-The [office prototype](office-prototype.html) and the illustration below show an earlier design with sample data. Open the app for real sessions and shells.
-
-![Early office concept showing a lead agent and three subagents working at their desks](office-concept.png)
+The [original office prototype](office-prototype.html) and its [concept illustration](office-concept.png) are archived design experiments.

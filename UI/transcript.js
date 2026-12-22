@@ -103,7 +103,7 @@
   }
 
   // Reconcile by turn/item ID so expanded tool output, text selection and scroll
-  // position survive unrelated updates in the office and other sessions.
+  // position survive unrelated updates in the agent panel and other sessions.
   class Transcript {
     constructor(feed,post,icon) {
       this.feed=feed;this.post=post;this.icon=icon;

@@ -11,7 +11,9 @@
 <body>
 <header id="top">
   <div id="windowName">
-    <svg viewBox="0 0 16 16" class="alien" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M3 1h2v2h6V1h2v2h-1v2h2v2h2v5h-2V9h-1v4h-2v2H9v-2H7v2H5v-2H3V9H2v3H0V7h2V5h2V3H3zm1 6v3h2V7zm6 0v3h2V7z"/></svg>
+    <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+      <path fill="currentColor" d="M3 3h26a3 3 0 0 1 0 6H3a3 3 0 0 1 0-6Zm0 10h10a3 3 0 0 1 0 6H3a3 3 0 0 1 0-6Zm10 10h16a3 3 0 0 1 0 6H13a3 3 0 0 1 0-6Z"/>
+    </svg>
     <span>Agent <span>Watch</span></span>
   </div>
   <div class="trail grow">
@@ -27,14 +29,14 @@
     <i class="divider"></i>
     <button data-action="sessions" data-icon="left" title="Toggle sessions  ⌘B"></button>
     <button data-action="shell" data-icon="terminal" title="Toggle shell  ⌘J"></button>
-    <button data-action="office" data-icon="right" title="Toggle office  ⇧⌘O"></button>
+    <button data-action="office" data-icon="right" title="Toggle agents  ⇧⌘O"></button>
   </div>
 </header>
 <div id="workspace">
   <nav aria-label="Sessions">
     <div class="nav-in line">
-      <label class="search grow"><span data-icon="search"></span><input id="query" autocomplete="off" placeholder="Search" aria-label="Find a session"><kbd>⌘K</kbd></label>
-      <button data-icon="write" data-action="new" title="New session  ⌘N"></button>
+      <label class="search grow"><span data-icon="search"></span><input id="query" autocomplete="off" placeholder="Find session" aria-label="Find a session"><kbd>⌘K</kbd></label>
+      <button data-icon="plus" data-action="new" title="New session  ⌘N"></button>
     </div>
     <div class="bar">
       <h3 class="grow" id="listTitle">Recent sessions</h3>
@@ -79,7 +81,9 @@
         <div id="busy" class="line" hidden><i class="dot"></i><span class="grow"></span><button id="interrupt" title="Interrupt turn">■ Stop</button></div>
         <div class="editor">
           <div id="references" class="line" aria-label="Prompt references" hidden></div>
-          <textarea id="draft" rows="1" placeholder="Ask anything, @ files, $ skills, / commands" aria-label="Prompt Codex" aria-autocomplete="list" aria-controls="choices" aria-haspopup="listbox" aria-describedby="inputHelp" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off"></textarea>
+          <div class="prompt-line"><span data-icon="prompt"></span>
+            <textarea id="draft" rows="1" placeholder="Ask anything, @ files, $ skills, / commands" aria-label="Prompt Codex" aria-autocomplete="list" aria-controls="choices" aria-haspopup="listbox" aria-describedby="inputHelp" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off"></textarea>
+          </div>
           <div class="line hints">
             <button id="promptFiles" data-icon="attach" title="Mention a project file  @"></button>
             <button id="promptCommands" title="Browse commands  /" aria-label="Commands">/</button>
@@ -115,22 +119,20 @@
       <button data-icon="close" id="dismiss" title="Close search"></button>
     </div>
   </main>
-  <div id="officeResize" class="resize" role="separator" aria-label="Resize office"></div>
-  <aside aria-label="Pixel office">
-    <div class="bar"><span data-icon="office"></span><h2>Office</h2><div class="grow"></div><span class="tiny" id="headCount"></span>
-      <button id="motion" data-icon="pause" title="Pause office animation"></button>
-      <button data-action="expand" data-icon="expand" title="Expand or restore office  ⌘3"></button>
+  <div id="officeResize" class="resize" role="separator" aria-label="Resize agents"></div>
+  <aside aria-label="Agents">
+    <div class="bar">
+      <span data-icon="agents"></span><h2>Agents</h2><span id="headCount" class="tiny"></span>
+      <div class="grow"></div>
+      <button data-action="expand" data-icon="expand" title="Expand or restore agents  ⌘3"></button>
     </div>
-    <div class="scroll office-body">
-      <div id="scene">
-        <canvas id="room" width="288" height="208" aria-label="Pixel art office"></canvas>
+    <div id="agentPanel">
+      <div id="timeline" class="scroll" role="group" aria-label="Latest run per agent">
+        <div id="ruler" hidden></div>
+        <span class="sr-only" id="agentKeys">Use up and down to move between agents, Return to inspect, and left and right to compare times. Escape clears the time cursor.</span>
+        <div id="agents"></div>
       </div>
-      <div class="line team"><h3>Agents</h3><div class="grow"></div>
-        <div class="line" id="pages" hidden><button id="backPage" data-icon="prev" title="Previous desks"></button>
-          <span class="tiny" id="page"></span><button id="nextPage" data-icon="next" title="Next desks"></button></div>
-      </div>
-      <div id="agents"></div>
-      <div id="inspector"></div>
+      <section id="inspector" class="scroll" aria-label="Selected agent"></section>
     </div>
   </aside>
 </div>
@@ -139,7 +141,7 @@
 <script src="vendor/xterm.js"></script>
 <script src="vendor/addon-search.js"></script>
 <script src="model.js"></script>
-<script src="office.js"></script>
+<script src="agents.js"></script>
 <script src="shells.js"></script>
 <script src="transcript.js"></script>
 <script src="completions.js"></script>

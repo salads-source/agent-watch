@@ -9,7 +9,7 @@ trap 'rm -rf "$stage"' EXIT
 out="$stage/Agent Watch.app"
 mkdir -p "$out/Contents/MacOS" "$out/Contents/Resources"
 cp -X Native/Info.plist "$out/Contents/"
-cp -X Native/Office.icns "$out/Contents/Resources/"
+cp -X Native/AgentWatch.icns "$out/Contents/Resources/"
 cp -RX UI "$out/Contents/Resources/"
 xcrun clang -Wall -Wextra -O2 -c Native/Terminal.c -o "$stage/Terminal.o"
 xcrun swiftc -swift-version 5 -O -module-cache-path "$PWD/.build/ModuleCache" \
