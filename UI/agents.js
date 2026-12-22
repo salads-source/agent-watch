@@ -231,14 +231,16 @@ globalThis.AgentPanel = class AgentPanel {
       const content=markdown?WatchUI.markdown(text,this.client.post):el('p','',text);
       if(text.length>300||text.split('\n').length>5){
         const details=el('details');
-        details.dataset.key=label;
+        // Keep the same disclosure when “Latest message” becomes “Response”.
+        const key=markdown?'Response':label;
+        details.dataset.key=key;
         const preview=Watch.compact(markdown?content.firstChild?.textContent:text);
         const summary=el('summary');
         const excerpt=el('span','',preview.slice(0,160)+(preview.length>160?'…':''));
         summary.append(excerpt,el('span','more','Show more'),el('span','less','Show less'));
-        summary.dataset.key=label;
+        summary.dataset.key=key;
         details.append(summary,content);
-        details.open=open.has(label);
+        details.open=open.has(key);
         section.append(details);
       }else section.append(content);
       body.append(section);
@@ -246,10 +248,14 @@ globalThis.AgentPanel = class AgentPanel {
     if(task)block('Task',task);
     if(response)block(row.live?'Latest message':'Response',response,true);
     if(error)body.append(el('p','note',error));
-    if(!actions.length){
-      if(!task&&!response&&!error)body.append(el('p','note','No activity recorded yet.'));
-      return;
-    }
+    if(actions.length)this.breakdown(actions,files);
+    else if(!task&&!response&&!error)body.append(el('p','note','No activity recorded yet.'));
+    body.scrollTop=scroll;
+    if(focus)Array.from(body.querySelectorAll('summary,button')).find(e=>e.dataset.key===focus)?.focus({preventScroll:true});
+  }
+
+  breakdown(actions,files){
+    const {el,body}=this;
     const tabs=el('div','line breakdown'),log=el('div','agent-log');
     const activity=el('button','','Activity'),changes=el('button','','Files');
     const show=changed=>{
@@ -284,7 +290,5 @@ globalThis.AgentPanel = class AgentPanel {
     tabs.append(activity,changes);
     body.append(tabs,log);
     show(this.filesSelected);
-    body.scrollTop=scroll;
-    if(focus)Array.from(body.querySelectorAll('summary,button')).find(e=>e.dataset.key===focus)?.focus({preventScroll:true});
   }
 };

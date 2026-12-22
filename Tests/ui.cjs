@@ -136,6 +136,17 @@ const run=async()=>{
   child.click();
   assert.ok($('#inspector').textContent.includes('Clock ok'));
   assert.equal(child.getAttribute('aria-pressed'),'true');
+  const updateReply=async suffix=>{
+    signal('item/completed',{threadId:'child',turnId:'check',item:msg('bb','Clock ok. '.repeat(35)+suffix)});
+    await wait();
+  };
+  await updateReply('Initial');
+  const summary=$('#inspector summary[data-key="Response"]');
+  summary.click();summary.focus();
+  await updateReply('Updated');
+  assert.match($('#inspector').textContent,/Updated/);
+  assert.equal(d.activeElement,$('#inspector details[open] summary'),'Reply-only updates retain summary focus');
+  child.focus();
   signal('item/completed',{threadId:'child',turnId:'check',item:{id:'paths',type:'fileChange',
     changes:[{path:'one.js'},{path:'one.js'},{path:'<img onerror=bad()>'}]}});
   await wait();
