@@ -3,7 +3,7 @@
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const {el,Transcript}=WatchUI;
-const {Client,now,activity,title,compact,basename,countdown,windows,contextPercent,last}=Watch;
+const {Client,now,title,compact,basename,countdown,windows,contextPercent,last}=Watch;
 const paths={
   copy:'M9 9h12v12H9zM15 6V3H3v12h3',
   write:'M13 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8M9 15l1-4 9-9 3 3-9 9z',
@@ -14,12 +14,20 @@ const paths={
   terminal:'M3 4h18v16H3zM6 9l3 3-3 3m6 0h5',
   refresh:'M4 12a8 8 0 1 0 2-5L3 10m0-6v6h6',
   plus:'M5 12h14M12 5v14',search:'M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0M16 16l5 5',
-  folder:'M2 5h8l3 3h9v11H2z',office:'M3 4h18v13H3zM12 17v4m-4 0h8',
+  folder:'M2 5h8l3 3h9v11H2z',agents:'M3 5h18M3 12h9M10 19h11',
+  changes:'M5 3h9l5 5v13H5zM14 3v6h5M9 13h6m-6 4h4',
+  clock:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2',
+  globe:'M21 12a9 9 0 1 0-18 0 9 9 0 1 0 18 0M3 12h18M12 3C7 7 7 17 12 21 17 17 17 7 12 3Z',
   send:'M12 19V5m-6 6 6-6 6 6',prompt:'M4 5l7 7-7 7m8 0h9',
   split:'M3 4h18v16H3zM12 4v16',below:'M3 4h18v16H3zM3 12h18',
   expand:'M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6',down:'M6 9l6 6 6-6',up:'M6 15l6-6 6 6',
   next:'M9 6l6 6-6 6',prev:'M15 6l-6 6 6 6',close:'M6 6l12 12m0-12L6 18',
-  pause:'M9 5v14m6-14v14',play:'M6 4l13 8-13 8z',
+  done:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M8 12l3 3 5-6',
+  working:'M21 12a9 9 0 1 1-9-9M16 4l1 .5M20 8l.5 1',
+  waiting:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M10 9v6m4-6v6',
+  stopped:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M9 12h6',
+  failed:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v6m0 3v.1',
+  idle:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0',
   branch:'M6 3v13m0 0a3 3 0 1 0 .1 0M18 9a3 3 0 1 1 .1 0M6 16c0-5 12 0 12-7'
 };
 function icon(key) {
@@ -34,14 +42,13 @@ for(const target of $$('[data-icon]')){
   if(target.title)target.setAttribute('aria-label',target.title);
 }
 const post=event=>window.webkit.messageHandlers.agentWatch.postMessage(event);
-let home='',seq=0,selected,agentId,page=0,layout={nav:268,office:0,shell:43,font:14,paused:false};
+let home='',seq=0,selected,agentId,layout={nav:268,office:0,shell:43,font:14};
 let historySearch=false,findIndex=-1,findNodes=[],requestId=null,refreshFrame=0,lastUI=0,allDirty=true;
-let autoOpen=true,autoScroll=true,searchTimer,agentSignature='',lastQuotaReset=0,tryingShared=false;
+let autoOpen=true,autoScroll=true,searchTimer,lastQuotaReset=0,tryingShared=false;
 const closedProjects=new Set(),local=new Map();
 const client=new Client(post,onChange);
-const office=createOffice($('#room'));
+const agents=new AgentPanel($('#agentPanel'),client,icon,inspect);
 const feed=$('#feed'),draft=$('#draft');
-const portrait=i=>{ const c=el('canvas','face');c.setAttribute('aria-hidden','true');office.portrait(c,i);return c; };
 const transcript=new Transcript(feed,post,icon);
 const btn=(label,action,css='')=>{const b=el('button',css,label);b.onclick=action;return b;};
 const shell=new Shells($('#terminals'),post,layout.font,(visible,max)=>{
@@ -63,12 +70,6 @@ function age(t) {
   if(!t)return '';
   const s=Math.max(0,now()-t);
   return s<60?'now':s<3600?Math.floor(s/60)+'m':s<86400?Math.floor(s/3600)+'h':Math.floor(s/86400)+'d';
-}
-function elapsed(t) {
-  const data=activity(t),state=client.state(t);
-  if(!data.start || !data.end&&!['working','waiting'].includes(state))return '';
-  const seconds=Math.max(0,(data.end||now())-data.start);
-  return seconds>=3600?Math.floor(seconds/3600)+'h '+Math.floor(seconds/60)%60+'m':Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
 }
 function roots() {
   return [...local.values(),...client.threads.values()].filter(t=>!t.parentThreadId)
@@ -99,7 +100,7 @@ function selectSession(t) {
   if(selected && selected!==t && selected.local&&!selected.draft&&!selected.sending&&!shell.groups.has(selected.id))local.delete(selected.id);
   if(selected) selected.scrollBottom=feed.scrollHeight-feed.scrollTop-feed.clientHeight;
   if(selected!==t)client.releaseIdle(selected);
-  selected=t;agentId=t.id;page=0;autoScroll=true;agentSignature='';
+  selected=t;agentId=t.id;autoScroll=true;
   clearTimeout(searchTimer);
   closedProjects.delete(t.cwd);
   $('#query').value='';
@@ -135,7 +136,7 @@ function sessionRow(t,waiting) {
   if(!layout.groupProjects)head.append(projectMark(t.cwd),el('span','ellipsis',basename(t.cwd)));
   const signal=el('span','line signal');
   if(['working','waiting','failed'].includes(state)){
-    signal.append(el('i','dot'),state==='waiting'?'Needs input':stateName[state]);
+    signal.append(el('i','dot'),state==='waiting'?'Needs input':AgentPanel.states[state]);
   }else signal.append(age(t.updatedAt));
   if(head.childNodes.length) {
     head.append(signal);
@@ -247,19 +248,6 @@ function onChange(kind,id) {
     if(recent){autoOpen=false;selectSession(recent);}
     else if(client.connected&&!client.listError)newSession();
   }
-  if(kind!=='stream'&&selected){
-    const kids=client.children(selected.id);
-    const live=kids.filter(t=>['working','waiting'].includes(client.state(t)));
-    const signature=live.map(t=>t.id).join(',');
-    if(signature && signature!==agentSignature){
-      const next=live.find(t=>client.state(t)==='waiting')||live.find(t=>!agentSignature.split(',').includes(t.id));
-      if(next){
-        const nextPage=Math.floor(kids.indexOf(next)/3);
-        if(nextPage!==page){page=nextPage;agentId=next.id;}
-      }
-    }
-    agentSignature=signature;
-  }
   if (kind==='agents'||kind==='history'&&id===selected?.id)updateChildren();
   if (kind==='request') {
     const req=[...client.requests.values()][0];
@@ -273,100 +261,32 @@ function onChange(kind,id) {
 function checkLocal(){
   if(!client.connected||!selected)return;
   const kids=client.children(selected.id);
-  const order=[selected,...kids.slice(page*3,page*3+3),...roots().slice(0,20),...kids.slice(-12)];
-  const rows=[...new Set(order)].filter(t=>t.path&&!t.running&&!t.sending).map(t=>({id:t.id,path:t.path}));
+  const order=[selected,session(agentId),...kids.slice(0,3),...roots().slice(0,20),...kids.slice(-12)];
+  const rows=[...new Set(order)].filter(t=>t?.path&&!t.running&&!t.sending).map(t=>({id:t.id,path:t.path}));
   if(rows.length)post({type:'activity',rows});
 }
 function updateChildren(){
   if(!selected || selected.local || !client.connected)return;
   const kids=client.children(selected.id);
-  for(const t of kids.slice(page*3,page*3+3)){
+  // Keep reads bounded even when a session has many previous runs. Prioritize
+  // the inspected child, then refresh the least recently checked due agents.
+  const pending=kids.filter(t=>{
     const interval=['working','waiting'].includes(client.state(t))?4:45;
-    if(!t.running&&!t.loading&&(t.changedOnDisk||!t.syncedAt||now()-t.syncedAt>=interval))client.history(t,{quiet:true});
+    return !t.running&&!t.loading&&(t.changedOnDisk||!t.syncedAt||now()-t.syncedAt>=interval);
+  });
+  pending.sort((a,b)=>Number(b.id===agentId)-Number(a.id===agentId)||
+    (a.checkedAt||0)-(b.checkedAt||0));
+  for(const t of pending.slice(0,3)){
+    t.checkedAt=now();
+    client.history(t,{quiet:true});
   }
 }
-const stateName={working:'Working',idle:'Idle',done:'Done',stopped:'Stopped',failed:'Failed',waiting:'Needs input',unknown:'Last seen'};
-const agentName=(t,slot)=>slot===0?'Codex':compact(t.agentNickname||basename(t.agentPath||t.agentRole||'Agent '+slot));
-const agentText=t=>t.assignment||t.preview||'';
-const seats=[];
-for(const [i,desk] of office.desks.entries()){
-  const b=btn('',()=>{if(seats[i])inspect(seats[i])},'desk');
-  b.style.left=desk.x/288*100+'%';b.style.top=(desk.y+4)/208*100+'%';b.style.setProperty('--desk',desk.col);
-  b.hidden=true;$('#scene').append(b);
+function inspect(t){
+  agentId=t.id;
+  updateChildren();
+  agents.render(selected,agentId);
+  agents.reveal();
 }
-function inspect(t){agentId=t.id;renderOffice();$('#inspector').scrollIntoView({block:'nearest'});}
-function renderOffice() {
-  if(!selected)return;
-  const kids=client.children(selected.id);
-  const pages=Math.max(1,Math.ceil(kids.length/3));
-  page=Math.min(page,pages-1);
-  $('#pages').hidden=pages<=1;
-  $('#page').textContent=(page+1)+' / '+pages;
-  $('#backPage').disabled=page===0;
-  $('#nextPage').disabled=page===pages-1;
-  seats.length=0;
-  seats.push(selected,...kids.slice(page*3,page*3+3));
-  if(!seats.some(t=>t.id===agentId))agentId=selected.id;
-  const busy=[selected,...kids].filter(t=>['working','waiting'].includes(client.state(t))).length;
-  $('#headCount').textContent=busy?busy+' active':kids.length?kids.length+' subagent'+(kids.length===1?'':'s'):'Solo';
-  const rows=document.createDocumentFragment();
-  const specs=[];
-  for(const [i,desk] of $$('.desk').entries()){
-    const t=seats[i];
-    desk.hidden=!t;
-    if(!t)continue;
-    const current=agentId===t.id;
-    const state=client.state(t),info=activity(t);
-    const name=agentName(t,i),task=i===0?'Lead agent':compact(t.agentRole||t.agentPath||agentText(t))||'Subagent';
-    specs.push({id:t.id,state,recent:info.start && now()-info.start<8});
-    desk.title=name+' · '+stateName[state]+' · '+task.slice(0,180);
-    desk.setAttribute('aria-label',desk.title);
-    desk.setAttribute('aria-pressed',current);
-    const label=el('span','nameplate');
-    label.append(el('i','dot '+state),el('span','ellipsis',name));
-    desk.replaceChildren(label);
-    const row=btn('',()=>inspect(t),'agent '+state);
-    row.setAttribute('aria-pressed',current);
-    const captions=el('span','grow');
-    captions.append(el('span','row-title',name),el('span','summary ellipsis',compact(state==='working'&&info.latest||task).slice(0,120)));
-    const indicator=el('span','status');
-    indicator.append(el('i','dot'),stateName[state]);
-    const stamp=el('span','tiny',elapsed(t));
-    stamp.dataset.timeId=t.id;
-    row.append(portrait(i),captions,indicator,stamp);
-    rows.append(row);
-  }
-  office.update(specs);
-  const focused=$('#agents').contains(document.activeElement);
-  $('#agents').replaceChildren(rows);
-  if(focused)$('#agents [aria-pressed=true]')?.focus({preventScroll:true});
-  const t=seats.find(t=>t.id===agentId);
-  const body=$('#inspector'),info=activity(t);
-  const expanded=body.dataset.agent===t.id && body.querySelector('details')?.open;
-  body.dataset.agent=t.id;
-  body.replaceChildren();
-  if(t.local){
-    body.append(el('h3','','Your office'),el('p','','The other desks fill when Codex starts subagents. Ask it to split a task between agents to see them work.'));
-    return;
-  }
-  const heading=el('div','line');
-  heading.append(el('h3','','Selected agent'),el('span','grow'),el('span','tiny',info.tools.length+' actions · '+info.files+' files'));
-  body.append(heading);
-  const summary=agentText(t);
-  body.append(el('p','',compact(summary).slice(0,340)||'No task description recorded.'));
-  if(info.latest)body.append(el('h3','','Latest activity'),el('p','note',compact(info.latest).slice(0,250)));
-  if(info.tools.length||t.result||info.msg||summary.length>340){
-    const details=el('details');details.open=expanded;
-    details.append(el('summary','','View task and recent activity'));
-    const lines=info.tools.slice(-8).map(m=>'› '+Watch.itemDescription(m));
-    details.append(el('pre','',[summary,...lines,t.result||info.msg].filter(Boolean).join('\n\n')));
-    body.append(details);
-  }
-  if(t.historyError)body.append(el('p','note',t.historyError));
-}
-function changePage(delta){page+=delta;agentId=selected?.id;updateChildren();renderOffice();}
-$('#nextPage').onclick=()=>changePage(1);
-$('#backPage').onclick=()=>changePage(-1);
 
 function pendingHere() {
   const requests=[...client.requests.values()];
@@ -384,7 +304,7 @@ function renderRequest(){
   requestId=req.id;
   const {method,id,params:p}=req;
   const owner=session(p.threadId);
-  const who=owner?.parentThreadId?agentName(owner,1):title(owner||{});
+  const who=owner?.parentThreadId?AgentPanel.nameOf(owner,1):title(owner||{});
   const buttons=el('div','line');
   const reply=result=>client.reply(id,result);
   box.replaceChildren(el('strong','',who+' · Input required'));
@@ -447,7 +367,8 @@ $('#attention').onclick=()=>{
 };
 function welcome(){
   const root=el('div','center'),body=el('div','welcome');
-  body.append(portrait(0));
+  const mark=$('#windowName .brand-mark').cloneNode(true);
+  body.append(mark);
   if(selected.loading||client.connecting)body.append(el('p','','Loading session…'));
   else if(selected.historyUnavailable){
     const source=selected;
@@ -533,7 +454,7 @@ function render(full=true) {
     $('#busy span').textContent=t.remote?(client.targetTurn(t)?'Working · shared turn':'Running in another client'):t.sending?'Sending…':client.state(t)==='waiting'?'Waiting for input':'Working…';
     $('#interrupt').hidden=!t.running;
     updateComposer();
-    renderOffice();
+    agents.render(selected,agentId);
   }
   transcript.render(t,target=>client.history(target,{older:true}),welcome,client.connecting?'connecting':client.shared?'shared':'standalone');
   if(autoScroll){feed.scrollTop=feed.scrollHeight;autoScroll=false;}
@@ -565,9 +486,8 @@ const commandHost={
     command('find');$('#findText').value=query;$('#findText').oninput();
   },
   inspect(child){
-    const kids=client.children(selected.id);
-    layout.rightHidden=false;page=Math.max(0,Math.floor(kids.indexOf(child)/3));
-    applyLayout();updateChildren();inspect(child);
+    layout.rightHidden=false;
+    applyLayout();inspect(child);
   }
 };
 function shellText(text){
@@ -597,7 +517,7 @@ async function deliver(text,options={}) {
       t.draft=old.draft;t.refs=old.refs;target=t;
       local.delete(old.id);
       shell.migrate(old.id,t.id);
-      if(selected===old){selected=t;agentId=t.id;page=0;}
+      if(selected===old){selected=t;agentId=t.id;}
     },{...options,input});
     if(selected===target&&!draft.value&&composer.panel.hidden){
       if(options.operation==='goal')composer.info('Goal · '+(target.goal?.status||'saved'),target.goal?.objective||'Updated');
@@ -718,14 +638,11 @@ function applyLayout(save=true) {
   document.body.classList.toggle('no-office',!officeShown);
   $('#top [data-action=sessions]').setAttribute('aria-pressed',navShown);
   $('#top [data-action=office]').setAttribute('aria-pressed',officeShown);
-  $('#motion').replaceChildren(icon(layout.paused?'play':'pause'));
-  $('#motion').title=layout.paused?'Resume office animation':'Pause office animation';
-  $('#motion').setAttribute('aria-label',$('#motion').title);
+  $('[data-action=expand]').setAttribute('aria-pressed',layout.expanded);
   if(shell.font!==layout.font)shell.setFont(layout.font);
   if(save)post({type:'layout',value:layout});
   resizeDraft();
 }
-$('#motion').onclick=()=>{layout.paused=!layout.paused;applyLayout();};
 for (const id of ['navResize','shellResize','officeResize']){
   const h=$('#'+id);
   h.onpointerdown=e=>{
@@ -823,15 +740,7 @@ window.agentWatchReceive=packet=>{
 };
 let lastRefresh=0;
 setInterval(()=>{
-  if(document.hidden)return;
-  if(!layout.paused&&!layout.rightHidden&&!matchMedia('(prefers-reduced-motion: reduce)').matches)office.draw();
-},125);
-setInterval(()=>{
-  if(document.hidden)return;
-  for(const stamp of $$('[data-time-id]')){
-    const t=session(stamp.dataset.timeId);
-    if(t)stamp.textContent=elapsed(t);
-  }
+  if(!document.hidden&&!layout.rightHidden)agents.tick();
 },1000);
 setInterval(()=>{
   if(!client.connected||document.hidden)return;

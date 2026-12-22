@@ -18,7 +18,7 @@
     ['fork', 'Branch from this conversation'],
     ['rename', 'Give this session a name'],
     ['agents', 'Browse sessions and active agents'],
-    ['subagents', 'Inspect a subagent in the office'],
+    ['subagents', 'Inspect a subagent’s activity'],
     ['review', 'Review changes or provide review instructions'],
     ['diff', 'Inspect local Git changes'],
     ['init', 'Prepare a prompt to create or update AGENTS.md'],

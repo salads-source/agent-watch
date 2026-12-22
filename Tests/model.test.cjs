@@ -58,7 +58,7 @@ test('turn completion arriving before turn/start reply stays final',async()=>{
   assert.equal(t.sendingText,'');
 });
 
-test('can discover multiple child agents, reuse a desk, and stop work',()=>{
+test('can discover multiple child agents, follow up with an agent, and stop work',()=>{
   const {client,t,signal}=fresh();
   const event=(kind,ts)=>signal('item/completed',{item:{type:'subAgentActivity',id:kind+ts,kind,agentPath:'/root/art',agentThreadId:'child',startedAtMs:ts*1000}});
   event('started',10);

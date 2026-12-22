@@ -76,14 +76,9 @@
     const turn = last(t?.turns || []);
     const items = turn?.items || [];
     const tools = items.filter(item => itemDescription(item));
-    const latest = last(tools);
     const msg = [...items].reverse().find(i => i.type === 'agentMessage' && !i.moderation?.display?.mode?.match(/hide|block/));
-    return {
-      tools, latest:itemDescription(latest || {}), msg:msg?.text || '',
-      files:new Set(items.flatMap(item => item.type === 'fileChange' ? item.changes.map(c => c.path) : [])).size,
-      start:Math.max(turn?.startedAt || 0,t?.agentStart || 0) || t?.createdAt,
-      end:t?.running || t?.remote || t?.agentState==='working' ? null : turn?.completedAt || t?.agentEnd
-    };
+    const files = new Set(tools.flatMap(item => item.type === 'fileChange' ? item.changes.map(c=>c.path) : []));
+    return {tools, msg:msg?.text || '', files:[...files]};
   }
   const agentState = {pendingInit:'working',running:'working',interrupted:'stopped',completed:'done',errored:'failed',shutdown:'stopped',notFound:'unknown'};
   const terminalState = {completed:'done',interrupted:'stopped',failed:'failed'};

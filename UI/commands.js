@@ -191,7 +191,7 @@
         case 'subagents': {
           const kids=client.children(t.id);
           clear();
-          if(!kids.length){ui.info('Office','No subagents in this conversation yet.');return;}
+          if(!kids.length){ui.info('Agents','No subagents in this conversation yet.');return;}
           const rows=kids.map((child,i)=>option(child.agentNickname||child.agentPath||'Agent '+(i+1),client.state(child),child));
           ui.choices('Inspect a subagent',rows,choice=>host.inspect(choice.value));return;
         }
