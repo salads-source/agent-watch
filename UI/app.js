@@ -5,6 +5,10 @@ const $$ = selector => [...document.querySelectorAll(selector)];
 const {el,Transcript}=WatchUI;
 const {Client,now,activity,title,compact,basename,countdown,windows,contextPercent,last}=Watch;
 const paths={
+  copy:'M9 9h12v12H9zM15 6V3H3v12h3',
+  write:'M13 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8M9 15l1-4 9-9 3 3-9 9z',
+  attach:'M20 11 11 20a6 6 0 0 1-8-8l9-9a4 4 0 0 1 6 6l-9 9a2 2 0 0 1-3-3l8-8',
+  group:'M3 5h6l2 2h10v12H3zM7 11h10m-10 4h6',
   left:'M3 4h18v16H3zM9 4v16m-4-12h2m-2 4h2',
   right:'M3 4h18v16H3zM15 4v16m2-12h2m-2 4h2',
   terminal:'M3 4h18v16H3zM6 9l3 3-3 3m6 0h5',
@@ -22,7 +26,7 @@ function icon(key) {
   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
   svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');
   const shape=document.createElementNS(svg.namespaceURI,'path');
-  for(const [name,val] of Object.entries({d:paths[key],fill:'none',stroke:'currentColor','stroke-width':'1.8','stroke-linecap':'round','stroke-linejoin':'round'}))shape.setAttribute(name,val);
+  for(const [name,val] of Object.entries({d:paths[key],fill:'none',stroke:'currentColor','stroke-width':'1.65','stroke-linecap':'round','stroke-linejoin':'round'}))shape.setAttribute(name,val);
   svg.append(shape);return svg;
 }
 for(const target of $$('[data-icon]')){
@@ -30,7 +34,7 @@ for(const target of $$('[data-icon]')){
   if(target.title)target.setAttribute('aria-label',target.title);
 }
 const post=event=>window.webkit.messageHandlers.agentWatch.postMessage(event);
-let home='',seq=0,selected,agentId,page=0,layout={nav:232,office:0,shell:43,font:14,paused:false};
+let home='',seq=0,selected,agentId,page=0,layout={nav:268,office:0,shell:43,font:14,paused:false};
 let historySearch=false,findIndex=-1,findNodes=[],requestId=null,refreshFrame=0,lastUI=0,allDirty=true;
 let autoOpen=true,autoScroll=true,searchTimer,agentSignature='',lastQuotaReset=0,tryingShared=false;
 const closedProjects=new Set(),local=new Map();
@@ -38,7 +42,7 @@ const client=new Client(post,onChange);
 const office=createOffice($('#room'));
 const feed=$('#feed'),draft=$('#draft');
 const portrait=i=>{ const c=el('canvas','face');c.setAttribute('aria-hidden','true');office.portrait(c,i);return c; };
-const transcript=new Transcript(feed,post,portrait);
+const transcript=new Transcript(feed,post,icon);
 const btn=(label,action,css='')=>{const b=el('button',css,label);b.onclick=action;return b;};
 const shell=new Shells($('#terminals'),post,layout.font,(visible,max)=>{
   $('#console').hidden=!visible;$('#shellResize').hidden=!visible;
@@ -109,41 +113,88 @@ function selectSession(t) {
   if(t.scrollBottom>80)feed.scrollTop=feed.scrollHeight-feed.clientHeight-t.scrollBottom;
   if(!shell.group?.visible)draft.focus();
 }
+// A stable monogram lets a project keep its identity in both list views.
+function projectMark(cwd) {
+  const name=basename(cwd);
+  const parts=name.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const label=parts.length>1?Array.from(parts[0])[0]+Array.from(parts[1])[0]:Array.from(name).slice(0,2).join('');
+  const mark=el('span','project-mark',cwd?label.toUpperCase():'–');
+  let hash=0;
+  for(const letter of name)hash=(hash*31+letter.charCodeAt(0))>>>0;
+  mark.dataset.tone=hash%5;
+  mark.setAttribute('aria-hidden','true');
+  return mark;
+}
+function sessionRow(t,waiting) {
+  const state=waiting?'waiting':client.state(t);
+  const row=btn('',()=>{autoOpen=false;selectSession(t)},'session '+state);
+  row.dataset.session=t.id;
+  row.title=[title(t),shortPath(t.cwd),t.gitInfo?.branch].filter(Boolean).join(' · ');
+  row.setAttribute('aria-pressed',t===selected);
+  const head=el('span','line meta');
+  if(!layout.groupProjects)head.append(projectMark(t.cwd),el('span','ellipsis',basename(t.cwd)));
+  const signal=el('span','line signal');
+  if(['working','waiting','failed'].includes(state)){
+    signal.append(el('i','dot'),state==='waiting'?'Needs input':stateName[state]);
+  }else signal.append(age(t.updatedAt));
+  if(head.childNodes.length) {
+    head.append(signal);
+    row.append(head);
+  }
+  const label=el('span','line');
+  label.append(el('span','session-name',title(t)));
+  if(layout.groupProjects)label.append(signal);
+  row.append(label);
+  if(t.gitInfo?.branch){
+    const branch=el('span','line meta');
+    branch.append(icon('branch'),el('span','ellipsis',t.gitInfo.branch));
+    row.append(branch);
+  }
+  return row;
+}
+$('#groupProjects').onclick=()=>{
+  layout.groupProjects=!layout.groupProjects;
+  post({type:'layout',value:layout});
+  renderList();
+  $('#threadList [aria-pressed=true]')?.scrollIntoView({block:'nearest'});
+};
 function renderList() {
   const box=$('#threadList'),q=$('#query').value.trim().toLowerCase();
-  const matches=roots().filter(t=>!q||[title(t),t.cwd,t.preview].join(' ').toLowerCase().includes(q));
+  const matches=roots().filter(t=>!q||[title(t),t.cwd,t.preview,t.gitInfo?.branch].join(' ').toLowerCase().includes(q));
+  const pending=new Set([...client.requests.values()].map(r=>parentOf(session(r.params.threadId))?.id));
+  $('#groupProjects').setAttribute('aria-pressed',!!layout.groupProjects);
+  $('#listTitle').textContent=q?'Search results':layout.groupProjects?'Projects':'Recent sessions';
+  const result=document.createDocumentFragment();
   const groups=new Map();
   for (const t of matches) {
-    if(!groups.has(t.cwd))groups.set(t.cwd,[]);
-    groups.get(t.cwd).push(t);
+    const key=layout.groupProjects?t.cwd:null;
+    if(!groups.has(key))groups.set(key,[]);
+    groups.get(key).push(t);
   }
-  const result=document.createDocumentFragment();
   for(const [cwd,items] of groups){
-    const folded=closedProjects.has(cwd)&&!q;
-    const header=btn('',()=>{
-      if(folded)closedProjects.delete(cwd);else closedProjects.add(cwd);
-      renderList();
-    },'project');
-    header.title=shortPath(cwd);
-    header.setAttribute('aria-expanded',!folded);
-    header.append(icon(folded?'next':'down'),icon('folder'),el('span','ellipsis',basename(cwd)));
-    result.append(header);
-    if(folded)continue;
-    for (const t of items) {
-      const waiting=[...client.requests.values()].some(r=>parentOf(session(r.params.threadId))?.id===t.id);
-      const state=waiting?'waiting':client.state(t);
-      const row=btn('',()=>{autoOpen=false;selectSession(t)},'session '+state);
-      row.title=title(t)+' · '+shortPath(cwd);
-      row.setAttribute('aria-pressed',t===selected);
-      row.append(el('i','dot'),el('span','session-name',title(t)),el('span','age',waiting?'!':age(t.updatedAt)));
-      result.append(row);
+    if(layout.groupProjects){
+      const folded=closedProjects.has(cwd)&&!q;
+      const header=btn('',()=>{
+        if(folded)closedProjects.delete(cwd);else closedProjects.add(cwd);
+        renderList();
+      },'project');
+      header.dataset.project=cwd||'';
+      header.title=shortPath(cwd);
+      header.setAttribute('aria-expanded',!folded);
+      header.append(projectMark(cwd),el('span','ellipsis grow',basename(cwd)),icon(folded?'next':'down'));
+      result.append(header);
+      if(folded)continue;
     }
+    for(const t of items)result.append(sessionRow(t,pending.has(t.id)));
   }
   if(!matches.length)result.append(el('div','empty-note',q?'No loaded sessions match.':client.connecting?'Connecting to Codex…':'Choose a project to start a session.'));
   if(client.listError)result.append(el('div','empty-note',client.listError));
   if(client.cursor)result.append(btn('Load older sessions',()=>client.list(true),'tiny'));
-  const scroll=box.scrollTop;
+  const scroll=box.scrollTop,focus=document.activeElement;
+  const key=focus?.dataset.session?'session':'project';
+  const id=box.contains(focus)?focus.dataset[key]:undefined;
   box.replaceChildren(result);box.scrollTop=scroll;
+  if(id!==undefined)[...box.children].find(row=>row.dataset[key]===id)?.focus({preventScroll:true});
 }
 function renderUsage() {
   const snap=client.limits;
@@ -286,7 +337,9 @@ function renderOffice() {
     rows.append(row);
   }
   office.update(specs);
+  const focused=$('#agents').contains(document.activeElement);
   $('#agents').replaceChildren(rows);
+  if(focused)$('#agents [aria-pressed=true]')?.focus({preventScroll:true});
   const t=seats.find(t=>t.id===agentId);
   const body=$('#inspector'),info=activity(t);
   const expanded=body.dataset.agent===t.id && body.querySelector('details')?.open;
@@ -433,7 +486,9 @@ function updateComposer(){
   $('#send').disabled=(!canSend(selected)&&!slash)||!draft.value.trim();
   $('#retry').disabled=$('#send').disabled;
   $('#send').title=slash?'Run command':shellText(draft.value)?'Review shell command':steering?'Send follow-up':'Send';
-  draft.placeholder=busyElsewhere?'Session active elsewhere…':!selected.cwd?'Choose a project to send a prompt…':steering?'Send a follow-up…':'Ask Codex anything…';
+  $('#send').setAttribute('aria-label',$('#send').title);
+  const hint=draft.clientWidth<330?'Ask Codex anything…':'Ask anything, @ files, $ skills, / commands';
+  draft.placeholder=busyElsewhere?'Session active elsewhere…':!selected.cwd?'Choose a project to send a prompt…':steering?'Send a follow-up…':hint;
 }
 function render(full=true) {
   if(!selected)return;
@@ -450,15 +505,17 @@ function render(full=true) {
     $('#total').textContent=active?active+' running':client.children(t.id).length+' subagents';
     $('#subject').textContent=title(t);
     $('#subject').title=title(t);
+    $('#projectMark').replaceChildren(projectMark(t.cwd));
     $('#cwd').textContent=basename(t.cwd||'Project');
-    $('#location').textContent=shortPath(t.cwd);
+    $('#cwd').title=shortPath(t.cwd);
+    $('#location').replaceChildren(icon('folder'),el('span','ellipsis',shortPath(t.cwd)));
     $('#location').title=t.cwd||'';
     $('#branch').replaceChildren();
     if(t.gitInfo?.branch)$('#branch').append(icon('branch'),el('span','ellipsis',t.gitInfo.branch));
     const percent=contextPercent(t.usage);
     $('#tokens').textContent=percent===null?'':'Context ~'+percent+'%';
     $('#tokens').title='Estimate from the last reported token count and model context window.';
-    $('#model').textContent=WatchCommands.modelLabel(t);
+    $('#model').replaceChildren(el('span','ellipsis',WatchCommands.modelLabel(t)),icon('down'));
     $('#mode').hidden=(t.nextSettings?.mode||t.mode)!=='plan';
     $('#writerNotice').hidden=!t.writerConflict;
     $('#writerHelp').textContent=client.shared
@@ -632,6 +689,7 @@ function search(reverse,reset){
   findNodes[findIndex]?.classList.remove('marked');
   findIndex=(findIndex+(reverse?-1:1)+findNodes.length)%findNodes.length;
   const node=findNodes[findIndex];node.classList.add('marked');
+  if(node.classList.contains('work'))node.open=true;
   node.scrollIntoView({block:'center'});
   $('#found').textContent=(findIndex+1)+'/'+findNodes.length;
 }
@@ -647,11 +705,11 @@ $('#dismiss').onclick=()=>{clearFind();if(historySearch)draft.focus();else shell
 const clamp=(value,min,max)=>Math.min(Math.max(value,min),max);
 function applyLayout(save=true) {
   const width=innerWidth;
-  const nav=clamp(layout.nav,168,Math.min(390,width*.3));
+  const nav=clamp(layout.nav,180,Math.min(390,width*.27));
   const navShown=!layout.leftHidden&&!layout.expanded;
   const officeShown=!layout.rightHidden||layout.expanded;
   const max=width-(navShown?nav:0)-Math.min(374,width*.416)-2;
-  const right=clamp(layout.expanded?width*.58:layout.office||width*.36,Math.min(290,max),max);
+  const right=clamp(layout.expanded?width*.58:layout.office||width*.315,Math.min(290,max),max);
   const s=document.documentElement.style;
   s.setProperty('--nav',nav+'px');s.setProperty('--office',right+'px');
   s.setProperty('--shell',clamp(layout.shell,20,72)+'%');
@@ -674,7 +732,7 @@ for (const id of ['navResize','shellResize','officeResize']){
     const rect=$('main').getBoundingClientRect();
     h.setPointerCapture(e.pointerId);h.classList.add('moving');
     h.onpointermove=event=>{
-      if(id==='navResize')layout.nav=clamp(event.clientX,168,390);
+      if(id==='navResize')layout.nav=clamp(event.clientX,180,390);
       else if(id==='officeResize'){layout.expanded=false;layout.office=innerWidth-event.clientX;}
       else layout.shell=clamp((rect.bottom-event.clientY)/rect.height*100,20,72);
       applyLayout(false);

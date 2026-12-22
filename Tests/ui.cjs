@@ -29,11 +29,13 @@ const rpc=packet=>send('rpc',{line:JSON.stringify(packet)});
 const signal=(method,params)=>rpc({method,params});
 const msg=(id,text)=>({type:'agentMessage',id,text});
 const list=[
-  {id:'a',name:'Test session',cwd:'/demo/office',updatedAt:100,status:{type:'idle'},model:'test-model'},
+  {id:'a',name:'Test session',cwd:'/demo/office',gitInfo:{branch:'fix/search-branch'},updatedAt:100,status:{type:'idle'},model:'test-model'},
   {id:'b',name:'Other session',cwd:'/demo/second',updatedAt:80,status:{type:'idle'}}];
 const sub={id:'child',agentNickname:'Mocha',parentThreadId:'a',preview:'Test the clocks',cwd:'/demo/office',updatedAt:95,status:{type:'idle'}};
 const sampleReply='**Ready**\n\n<script>bad()</script>\n\n![no](https://example.org/no.png)\n\n[unsafe](javascript:bad())\n\n\x60\x60\x60js\nconst data=1;\n\x60\x60\x60';
-const data={a:[{id:'test',status:'completed',items:[msg('aa',sampleReply)]}],b:[],child:[{id:'check',status:'completed',items:[msg('bb','Clock ok')]}]};
+const tool=(id,exitCode=0)=>({id,type:'commandExecution',command:'check '+id,exitCode,status:'completed'});
+const data={a:[{id:'test',status:'completed',startedAt:10,completedAt:90,
+  items:[tool('first'),tool('second'),tool('failed',1),msg('aa',sampleReply)]}],b:[],child:[{id:'check',status:'completed',items:[msg('bb','Clock ok')]}]};
 const exampleSkill={name:'test-tools',description:'Check a project',path:'/demo/skills/test-tools/SKILL.md',enabled:true};
 let slowFile,locked=true;
 const stub=({id,method,params})=>{
@@ -89,6 +91,34 @@ const run=async()=>{
   assert.equal($('#subject').textContent,'Test session');
   assert.ok($('#feed').textContent.includes('Ready'));
   assert.ok($('#feed strong'));
+  assert.equal($('.session .project-mark').textContent,'OF');
+  assert.equal($('.session .session-name').textContent,'Test session');
+  $('#groupProjects').click();
+  assert.equal($$('.project').length,2);
+  $('.project').focus();$('.project').click();
+  assert.equal($('.project').getAttribute('aria-expanded'),'false');
+  assert.equal(d.activeElement,$('.project'));
+  assert.equal($$('.session').length,1);
+  const query=$('#query');
+  query.value='search-branch';query.dispatchEvent(new w.Event('input'));
+  assert.equal($('.session-name').textContent,'Test session');
+  assert.equal($$('.session').length,1);
+  query.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape'}));
+  assert.equal(d.activeElement,$('#draft'));
+  $('#groupProjects').click();
+  assert.equal($$('.project').length,0);
+  assert.equal($$('.session').length,2);
+  assert.equal($('#feed .work').open,false);
+  assert.equal($('#feed .work summary').textContent,'Worked for 1m 20s');
+  assert.equal($$('#feed .work .tool').length,2);
+  assert.match($('#feed > .tool').textContent,/check failed/);
+  send('key',{command:'find'});
+  $('#findText').value='check second';$('#findText').dispatchEvent(new w.Event('input'));
+  assert.equal($('#feed .work').open,true);
+  $('#dismiss').click();
+  $('.answer .copy').click();
+  assert.ok(packets.some(p=>p.type==='copy'&&p.text===sampleReply));
+  console.log('ok • recent and grouped sessions, branch filtering, focus, activity disclosure and copy');
   assert.equal($('#feed').querySelectorAll('script,img,iframe,[onclick],a[href]').length,0);
   assert.equal($$('.agent').length,2);
   assert.ok($('#limits').textContent.includes('78% left'));

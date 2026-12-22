@@ -2,6 +2,8 @@
 
 A standalone macOS terminal for Codex. Switch conversations on the left, work in the agent terminal in the center, and select a desk in the pixel office to inspect a task. Open a real zsh shell below the conversation whenever you need one.
 
+![Agent Watch with sample sessions, a conversation, and three subagents in the pixel office](docs/workspace.png)
+
 ## Quick start
 
 Use macOS 13 or later with the Xcode Command Line Tools and the [Codex CLI](https://developers.openai.com/codex/cli/). From the root of a fresh checkout, run
@@ -25,7 +27,7 @@ Agent Watch uses the Codex CLI already installed on your Mac. It looks in `~/.lo
 
 | Shortcut | Action |
 | --- | --- |
-| ⌘K | Find sessions by title or project |
+| ⌘K | Find sessions by title, project or Git branch |
 | ⌘N / ⌘O | New session / choose a project |
 | ⌘B / ⇧⌘O | Toggle sessions / pixel office |
 | ⌘1 / ⌘2 / ⌘3 | Focus / workspace / expanded office |
@@ -77,6 +79,10 @@ Two windows can use the same chat when they share the Codex server that owns it.
 If the history page is unavailable because the thread is unloaded, Agent Watch tries a read-only lookup before showing **Chat unavailable**. A newly opened chat may have no saved transcript until its first message. **Retry loading** checks again. **New chat here** opens a draft in the same project with your unsent text and references. It does not restore missing history or send anything.
 
 ## Sessions, approvals and usage
+
+The sidebar opens in recent activity order. Use the folder icon beside **Recent sessions** to group chats by project. Agent Watch remembers this choice and shows the Git branch when Codex provides it.
+
+Select **Worked for** or an action count to expand a run of completed tools. Searching the conversation with **⌘F** opens matching groups. Live activity, unsuccessful commands and file changes stay individually visible.
 
 - The app uses the local [Codex app server](https://developers.openai.com/codex/app-server/) via `codex app-server proxy` with WebSocket framing over the CLI’s Unix socket, with a standalone stdio fallback at startup. Session history, access to tools and model availability depend on that CLI and its configuration. Opening a transcript reads history. A conversation resumes on the first send. Standard input requests, per-command and per-file approvals, and turn-scoped permission requests are handled in the app. Connector-specific sign-in/forms may require the original client.
 - The session list covers local CLI, VS Code and app-server conversations returned by Codex. Load earlier sessions and messages on demand. Remote-only conversations and other clients’ unsaved views may be absent. Active sessions in another app are best effort. An active turn with no confirmed matching ID stays read-only until it finishes.

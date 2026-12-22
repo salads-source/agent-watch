@@ -87,22 +87,43 @@
     return item.agentPath || item.query || item.path || item.status || Watch.itemDescription(item);
   }
 
+  const actionTypes=new Set(['commandExecution','webSearch','mcpToolCall','dynamicToolCall','collabAgentToolCall']);
+  function successfulAction(item) {
+    return item?.status==='completed' && actionTypes.has(item.type) &&
+      !item.exitCode && !item.error && item.success!==false;
+  }
+  function fingerprint(item) {
+    return [item.id,item.text,item.status,item.aggregatedOutput?.length,
+      item.completedAtMs,item.kind,item.exitCode,Watch.itemDescription(item)];
+  }
+  function activityLabel(turn,count,total) {
+    const seconds=Math.round(turn.completedAt-turn.startedAt);
+    if(count!==total || !turn.startedAt || !(seconds>0))return count+' actions';
+    return 'Worked for '+(seconds>=60?Math.floor(seconds/60)+'m ':'')+(seconds%60)+'s';
+  }
+
   // Reconcile by turn/item ID so expanded tool output, text selection and scroll
   // position survive unrelated updates in the office and other sessions.
   class Transcript {
-    constructor(feed,post,portrait) {
-      this.feed=feed;this.post=post;this.portrait=portrait;
+    constructor(feed,post,icon) {
+      this.feed=feed;this.post=post;this.icon=icon;
       this.nodes=new Map();this.count=200;
     }
     item(item) {
       if(item.type==='userMessage')return el('div','user',Watch.userText(item));
       if(item.type==='exitedReviewMode')return this.item({...item,type:'agentMessage',text:item.review||'Review finished.'});
       if(item.type==='agentMessage'||item.type==='plan') {
-        const block=el('div','answer'),line=el('div','line');
-        const copy=el('button','','Copy');
-        copy.onclick=()=>{this.post({type:'copy',text:item.text||''});copy.textContent='Copied';};
-        line.append(this.portrait(0),item.type==='plan'?'Plan':'Codex',el('span','grow'),copy);
-        block.append(line,markdown(item.text,this.post));
+        const block=el('div','answer'),copy=el('button','copy');
+        copy.title='Copy response';
+        copy.setAttribute('aria-label',copy.title);
+        copy.append(this.icon('copy'));
+        copy.onclick=()=>{
+          this.post({type:'copy',text:item.text||''});
+          copy.textContent='Copied';
+          setTimeout(()=>copy.replaceChildren(this.icon('copy')),1600);
+        };
+        if(item.type==='plan')block.append(el('h3','','Plan'));
+        block.append(markdown(item.text,this.post),copy);
         return block;
       }
       const block=el('details','tool'),summary=el('summary');
@@ -114,6 +135,12 @@
       block.ontoggle=()=>{if(block.open&&!block.querySelector('pre'))block.append(el('pre','',details(item)))};
       return block;
     }
+    work(items,label) {
+      const group=el('details','work');
+      group.append(el('summary','',label));
+      for(const item of items)group.append(this.item(item));
+      return group;
+    }
     render(t,older,welcome,connection) {
       const feed=this.feed;
       const changed=this.id!==t.id;
@@ -123,10 +150,19 @@
       if(changed){this.id=t.id;this.nodes.clear();feed.replaceChildren();this.count=200;}
       const rows=[];
       for(const turn of t.turns) {
-        for(const item of turn.items){
-          const key=turn.id+'/'+item.id;
-          const fingerprint=[item.text,item.status,item.aggregatedOutput?.length,item.completedAtMs,item.kind,item.exitCode,Watch.itemDescription(item)];
-          rows.push([key,JSON.stringify(fingerprint),()=>this.item(item)]);
+        // Keep live output and errors visible. Only fold consecutive, successful
+        // actions in a finished turn, leaving replies and plans in reading order.
+        const items=turn.items;
+        const total=turn.status==='completed'?items.filter(successfulAction).length:0;
+        for(let i=0;i<items.length;i++){
+          const item=items[i],key=turn.id+'/'+item.id;
+          if(total>1&&successfulAction(item)&&successfulAction(items[i+1])){
+            const start=i;
+            while(successfulAction(items[i+1]))i++;
+            const group=items.slice(start,i+1);
+            const label=activityLabel(turn,group.length,total);
+            rows.push([key+'/work',JSON.stringify([label,group.map(fingerprint)]),()=>this.work(group,label)]);
+          }else rows.push([key,JSON.stringify(fingerprint(item)),()=>this.item(item)]);
         }
         if(turn.error || ['interrupted','failed'].includes(turn.status)){
           const text=turn.error?.message || (turn.status==='failed'?'Turn failed.':'Turn interrupted.');
