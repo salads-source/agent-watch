@@ -18,7 +18,7 @@ const paths={
   changes:'M5 3h9l5 5v13H5zM14 3v6h5M9 13h6m-6 4h4',
   clock:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2',
   globe:'M21 12a9 9 0 1 0-18 0 9 9 0 1 0 18 0M3 12h18M12 3C7 7 7 17 12 21 17 17 17 7 12 3Z',
-  send:'M12 19V5m-6 6 6-6 6 6',prompt:'M4 5l7 7-7 7m8 0h9',
+  send:'M20 5v10H4m5-5-5 5 5 5',prompt:'M4 5l7 7-7 7m8 0h9',
   split:'M3 4h18v16H3zM12 4v16',below:'M3 4h18v16H3zM3 12h18',
   expand:'M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6',down:'M6 9l6 6 6-6',up:'M6 15l6-6 6 6',
   next:'M9 6l6 6-6 6',prev:'M15 6l-6 6 6 6',close:'M6 6l12 12m0-12L6 18',
@@ -132,25 +132,22 @@ function sessionRow(t,waiting) {
   row.dataset.session=t.id;
   row.title=[title(t),shortPath(t.cwd),t.gitInfo?.branch].filter(Boolean).join(' · ');
   row.setAttribute('aria-pressed',t===selected);
-  const head=el('span','line meta');
-  if(!layout.groupProjects)head.append(projectMark(t.cwd),el('span','ellipsis',basename(t.cwd)));
+  const info=el('span','session-info grow');
+  const meta=el('span','line meta');
+  if(!layout.groupProjects){
+    row.append(projectMark(t.cwd));
+    meta.append(el('span','ellipsis',basename(t.cwd)));
+  }
   const signal=el('span','line signal');
   if(['working','waiting','failed'].includes(state)){
     signal.append(el('i','dot'),state==='waiting'?'Needs input':AgentPanel.states[state]);
   }else signal.append(age(t.updatedAt));
-  if(head.childNodes.length) {
-    head.append(signal);
-    row.append(head);
-  }
   const label=el('span','line');
-  label.append(el('span','session-name',title(t)));
-  if(layout.groupProjects)label.append(signal);
-  row.append(label);
-  if(t.gitInfo?.branch){
-    const branch=el('span','line meta');
-    branch.append(icon('branch'),el('span','ellipsis',t.gitInfo.branch));
-    row.append(branch);
-  }
+  label.append(el('span','session-name',title(t)),signal);
+  info.append(label);
+  if(t.gitInfo?.branch)meta.append(icon('branch'),el('span','ellipsis',t.gitInfo.branch));
+  if(meta.childNodes.length)info.append(meta);
+  row.append(info);
   return row;
 }
 $('#groupProjects').onclick=()=>{

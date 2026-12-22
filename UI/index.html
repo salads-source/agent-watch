@@ -35,8 +35,8 @@
 <div id="workspace">
   <nav aria-label="Sessions">
     <div class="nav-in line">
-      <label class="search grow"><span data-icon="search"></span><input id="query" autocomplete="off" placeholder="Search" aria-label="Find a session"><kbd>⌘K</kbd></label>
-      <button data-icon="write" data-action="new" title="New session  ⌘N"></button>
+      <label class="search grow"><span data-icon="search"></span><input id="query" autocomplete="off" placeholder="Find session" aria-label="Find a session"><kbd>⌘K</kbd></label>
+      <button data-icon="plus" data-action="new" title="New session  ⌘N"></button>
     </div>
     <div class="bar">
       <h3 class="grow" id="listTitle">Recent sessions</h3>
@@ -81,7 +81,9 @@
         <div id="busy" class="line" hidden><i class="dot"></i><span class="grow"></span><button id="interrupt" title="Interrupt turn">■ Stop</button></div>
         <div class="editor">
           <div id="references" class="line" aria-label="Prompt references" hidden></div>
-          <textarea id="draft" rows="1" placeholder="Ask anything, @ files, $ skills, / commands" aria-label="Prompt Codex" aria-autocomplete="list" aria-controls="choices" aria-haspopup="listbox" aria-describedby="inputHelp" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off"></textarea>
+          <div class="prompt-line"><span data-icon="prompt"></span>
+            <textarea id="draft" rows="1" placeholder="Ask anything, @ files, $ skills, / commands" aria-label="Prompt Codex" aria-autocomplete="list" aria-controls="choices" aria-haspopup="listbox" aria-describedby="inputHelp" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off"></textarea>
+          </div>
           <div class="line hints">
             <button id="promptFiles" data-icon="attach" title="Mention a project file  @"></button>
             <button id="promptCommands" title="Browse commands  /" aria-label="Commands">/</button>
