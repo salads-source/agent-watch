@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import json
+import os
 import struct
 import sys
 
@@ -34,7 +35,14 @@ def receive(opcode):
     assert len(content) == length
     return bytes(ch ^ mask[i % 4] for i, ch in enumerate(content))
 
+mode = os.environ.get('WATCH_TEST_TRANSPORT')
+if mode and sys.argv[1:] == ['app-server','--stdio']:
+    for line in reader:
+        transmit(line)
+    sys.exit()
 assert sys.argv[1:] == ['app-server','proxy']
+if mode == 'unavailable':
+    sys.exit(1)
 assert reader.readline() == b'GET / HTTP/1.1\r\n'
 headers = {}
 for line in iter(reader.readline,b'\r\n'):
@@ -44,6 +52,10 @@ token = headers[b'sec-websocket-key'] + b'258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
 accept = base64.b64encode(hashlib.sha1(token).digest())
 transmit(b'HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n')
 transmit(b'Connection: Upgrade\r\nSec-WebSocket-Accept: ' + accept + b'\r\n\r\n')
+if mode == 'available':
+    transmit(frame(receive(1)))
+    assert receive(8) == b''
+    sys.exit()
 for i,size in enumerate([1, 370, 85000]):
     payload = json.loads(receive(1))
     assert payload['id']==i and payload['params']['text']=='x'*size

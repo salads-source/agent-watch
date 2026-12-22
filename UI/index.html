@@ -48,9 +48,13 @@
       </div>
       <div id="alert" role="status" hidden></div>
       <section id="writerNotice" role="status" hidden>
-        <strong>Another Codex process owns this chat</strong>
-        <p>Your draft is still here. Retry after the other process releases the chat, or continue in a new branch with the same history.</p>
-        <div class="line"><button id="fork" class="primary">Continue in a branch</button><button id="retry">Retry send</button></div>
+        <strong>This chat is open on another Codex server</strong>
+        <p id="writerHelp"></p>
+        <div class="line">
+          <button id="retry" class="primary">Retry in this chat</button>
+          <button id="useShared">Connect to shared Codex</button>
+          <button id="fork">Continue in a branch</button>
+        </div>
       </section>
       <div id="feed" class="scroll" tabindex="0" aria-label="Session history"></div>
       <button id="jump" hidden>↓ Latest</button>

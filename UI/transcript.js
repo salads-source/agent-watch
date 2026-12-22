@@ -114,7 +114,7 @@
       block.ontoggle=()=>{if(block.open&&!block.querySelector('pre'))block.append(el('pre','',details(item)))};
       return block;
     }
-    render(t,older,welcome) {
+    render(t,older,welcome,connection) {
       const feed=this.feed;
       const changed=this.id!==t.id;
       const distance=feed.scrollHeight-feed.scrollTop-feed.clientHeight;
@@ -144,12 +144,12 @@
             this.prepend=t.id;
             this.count+=200;
             if(needsPage)await older(t);
-            else this.render(t,older,welcome);
+            else this.render(t,older,welcome,connection);
           };
           return b;
         }]);
       }
-      if(!rows.length)visible.push(['welcome',[t.loading,t.cwd,t.historyError,t.sending,t.running].join('/'),welcome]);
+      if(!rows.length)visible.push(['welcome',[connection,t.loading,t.cwd,t.historyError,t.historyUnavailable,t.writerConflict,t.sending,t.running].join('/'),welcome]);
       const next=new Map();
       let position=0;
       for(const [key,version,make] of visible) {

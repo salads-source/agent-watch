@@ -148,6 +148,83 @@ final class CodexProcess {
     }
 }
 
+// All callbacks run on the main queue. Never replay requests across servers.
+// A probe for a late-starting daemon leaves the standalone process alive until
+// the shared transport completes its handshake.
+final class CodexConnection {
+    private let post: ([String:Any]) -> Void
+    private var current: CodexProcess?
+    private var pending: CodexProcess?
+    private var shared = false
+    private(set) var generation = 0
+
+    init(post: @escaping ([String:Any]) -> Void) { self.post = post }
+
+    func connect() {
+        stop()
+        start(shared:true)
+    }
+
+    func tryShared() {
+        guard current != nil, !shared, pending == nil else {
+            post(["type":"sharedUnavailable"])
+            return
+        }
+        start(shared:true)
+    }
+
+    func send(_ packet: [String:Any]) { current?.send(packet) }
+
+    func stop() {
+        generation += 1
+        pending?.stop()
+        pending = nil
+        current?.stop()
+        current = nil
+    }
+
+    private func start(shared: Bool) {
+        weak var source: CodexProcess?
+        let next = CodexProcess(message: { [weak self] line in
+            guard let self, let source, self.current === source else { return }
+            self.post(["type":"rpc","line":line])
+        }, ended: { [weak self] reason in
+            guard let self, let source else { return }
+            self.ended(source,shared:shared,reason:reason)
+        })
+        source = next
+        pending = next
+        do {
+            try next.start(shared:shared) { [weak self, weak next] in
+                guard let self, let next, self.pending === next else { return }
+                self.generation += 1
+                self.current?.stop()
+                self.current = next
+                self.shared = shared
+                self.pending = nil
+                self.post(["type":"connected","home":Environment.home,"shared":shared])
+            }
+        } catch { ended(next,shared:shared,reason:error.localizedDescription) }
+    }
+
+    private func ended(_ source: CodexProcess, shared: Bool, reason: String) {
+        if source === pending {
+            pending = nil
+            source.stop()
+            if current != nil {
+                post(["type":"sharedUnavailable"])
+                return
+            }
+            if shared {
+                start(shared:false)
+                return
+            }
+        } else if source !== current { return }
+        stop()
+        post(["type":"offline","error":reason])
+    }
+}
+
 // Raw bytes are passed through unchanged, including partial UTF-8 and terminal controls.
 final class ShellSession {
     private let queue = DispatchQueue(label: "watch.pty")

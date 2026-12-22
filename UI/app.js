@@ -32,7 +32,7 @@ for(const target of $$('[data-icon]')){
 const post=event=>window.webkit.messageHandlers.agentWatch.postMessage(event);
 let home='',seq=0,selected,agentId,page=0,layout={nav:232,office:0,shell:43,font:14,paused:false};
 let historySearch=false,findIndex=-1,findNodes=[],requestId=null,refreshFrame=0,lastUI=0,allDirty=true;
-let autoOpen=true,autoScroll=true,searchTimer,agentSignature='',lastQuotaReset=0;
+let autoOpen=true,autoScroll=true,searchTimer,agentSignature='',lastQuotaReset=0,tryingShared=false;
 const closedProjects=new Set(),local=new Map();
 const client=new Client(post,onChange);
 const office=createOffice($('#room'));
@@ -94,6 +94,7 @@ function selectSession(t) {
   clearFind();
   if(selected && selected!==t && selected.local&&!selected.draft&&!selected.sending&&!shell.groups.has(selected.id))local.delete(selected.id);
   if(selected) selected.scrollBottom=feed.scrollHeight-feed.scrollTop-feed.clientHeight;
+  if(selected!==t)client.releaseIdle(selected);
   selected=t;agentId=t.id;page=0;autoScroll=true;agentSignature='';
   clearTimeout(searchTimer);
   closedProjects.delete(t.cwd);
@@ -101,7 +102,7 @@ function selectSession(t) {
   draft.value=t.draft||'';
   resizeDraft();
   shell.select(t.id,t.cwd||home);
-  if(!t.local&&!t.running&&(!t.syncedAt || now()-t.syncedAt>5))client.history(t);
+  if(!t.local&&!t.running&&(t.changedOnDisk || !t.syncedAt || now()-t.syncedAt>5))client.history(t);
   checkLocal();
   updateChildren();
   render(true);
@@ -185,6 +186,8 @@ function renderUsage() {
   $('#quota').textContent=meters.length?(stale?'Cached · ':'')+meters[0].left+'% left · '+countdown(meters[0].reset):'';
 }
 function onChange(kind,id) {
+  // If the user left mid-turn, wait for completion before unsubscribing.
+  if(kind==='thread' && id!==selected?.id)client.releaseIdle(client.threads.get(id));
   if(kind==='catalog'||kind==='offline'||kind==='ready')composer.catalog.clear();
   if(kind==='offline')composer.close();
   if(selected?.draft||shell.group?.visible)autoOpen=false;
@@ -393,6 +396,21 @@ function welcome(){
   const root=el('div','center'),body=el('div','welcome');
   body.append(portrait(0));
   if(selected.loading||client.connecting)body.append(el('p','','Loading session…'));
+  else if(selected.historyUnavailable){
+    const source=selected;
+    const create=btn('New chat here',()=>{
+      if(source!==selected)return;
+      newSession(source.cwd);
+      selected.nextSettings=source.nextSettings&&{...source.nextSettings};
+      composer.set(source.draft||'',source.refs||[]);
+      draft.focus();
+    });
+    create.id='newHere';
+    body.append(el('h1','','Chat unavailable'),
+      el('p','','Codex could not find a saved transcript. If this chat was just opened elsewhere, try loading it again after the first message. A new chat keeps your draft and project.'),
+      btn('Retry loading',()=>client.history(source),'primary'),create);
+    if(!client.shared && !source.writerConflict)body.append(btn('Connect to shared Codex',tryShared));
+  }
   else if(selected.historyError)body.append(el('p','',selected.historyError),btn('Retry',()=>client.history(selected)));
   else if(selected.sending||selected.running)body.append(el('p','','Starting turn…'));
   else {
@@ -443,9 +461,14 @@ function render(full=true) {
     $('#model').textContent=WatchCommands.modelLabel(t);
     $('#mode').hidden=(t.nextSettings?.mode||t.mode)!=='plan';
     $('#writerNotice').hidden=!t.writerConflict;
+    $('#writerHelp').textContent=client.shared
+      ? 'Your draft is safe. Close this chat in the other client, then retry once it releases the chat. Branching is optional.'
+      : 'Your draft is safe. Try shared Codex or close this chat in the other client, then retry. Branching is optional.';
+    $('#useShared').hidden=!!client.shared;
+    $('#useShared').disabled=!client.connected;
     $('#fork').disabled=!client.connected||t.branching||t.sending;
     $('#fork').textContent=t.branching?'Creating branch…':'Continue in a branch';
-    const alert=client.error||(t.writerConflict?t.branchError:t.error)||t.historyError||(client.needsLogin?'Sign in with “codex login” in the shell (⌘J), then refresh with ⌘R.':'');
+    const alert=client.error||(t.writerConflict?t.branchError:t.error)||(t.turns.length&&t.historyError)||(client.needsLogin?'Sign in with “codex login” in the shell (⌘J), then refresh with ⌘R.':'');
     $('#alert').hidden=!alert;
     $('#alert').textContent=alert||'';
     const busy=$('#busy');
@@ -455,7 +478,7 @@ function render(full=true) {
     updateComposer();
     renderOffice();
   }
-  transcript.render(t,target=>client.history(target,{older:true}),welcome);
+  transcript.render(t,target=>client.history(target,{older:true}),welcome,client.connecting?'connecting':client.shared?'shared':'standalone');
   if(autoScroll){feed.scrollTop=feed.scrollHeight;autoScroll=false;}
   $('#jump').hidden=feed.scrollHeight-feed.clientHeight-feed.scrollTop<100;
 }
@@ -535,6 +558,23 @@ async function deliver(text,options={}) {
 }
 $('#send').onclick=submit;
 $('#retry').onclick=submit;
+function tryShared(){
+  if(!client.connected || client.shared || !(selected?.writerConflict || selected?.historyUnavailable))return;
+  // Switching servers releases every attachment on this connection.
+  if(client.requests.size || client.pending.size ||
+     [...client.threads.values()].some(t=>t.running || t.sending || t.branching || t.status?.type==='active')){
+    composer.info('Codex is busy','Wait for pending requests and active turns to finish before switching servers.',true);
+    return;
+  }
+  selected.branchError='';
+  composer.close();
+  tryingShared=true;
+  client.connected=false;
+  client.connecting=true;
+  render();
+  post({type:'tryShared'});
+}
+$('#useShared').onclick=tryShared;
 $('#fork').onclick=async()=>{
   const source=selected;
   if(!source?.writerConflict||source.branching||source.sending)return;
@@ -687,9 +727,28 @@ window.agentWatchReceive=packet=>{
         autoOpen=true;
       }
       break;
-    case 'connected':client.initialize(!!packet.shared);break;
+    case 'connected': {
+      const previous=selected;
+      if(tryingShared){
+        tryingShared=false;
+        client.offline('');
+      }
+      client.initialize(!!packet.shared).then(()=>{
+        if(client.connected && previous===selected && selected && !selected.running)client.history(selected,{quiet:true});
+      });
+      break;
+    }
+    case 'sharedUnavailable':
+      if(tryingShared){
+        tryingShared=false;
+        client.connected=true;
+        client.connecting=false;
+        composer.info('Shared Codex unavailable','Your standalone connection is still open. Start the shared Codex server before trying again.',true);
+        render();
+      }
+      break;
     case 'dispatched':client.dispatched(packet.id);break;
-    case 'offline':client.offline(packet.error);break;
+    case 'offline':tryingShared=false;client.offline(packet.error);break;
     case 'rpc':client.receive(JSON.parse(packet.line));break;
     case 'activity':client.observe(packet.samples);break;
     case 'bytes':case 'exit':shell.receive(packet);break;

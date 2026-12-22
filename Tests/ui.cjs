@@ -9,6 +9,9 @@ const consoleProxy=new VirtualConsole();
 consoleProxy.on('jsdomError', e=>{errors.push(e);console.error('UI ERROR:',e.stack)});
 const dom=new JSDOM(source,{runScripts:'outside-only',pretendToBeVisual:true,virtualConsole:consoleProxy,url:'file://'+ui+'/index.html'});
 const w=dom.window,d=w.document,$=q=>d.querySelector(q),$$=q=>Array.from(d.querySelectorAll(q));
+const style=d.createElement('style');
+style.textContent=fs.readFileSync(path.join(ui,'style.css'),'utf8');
+d.head.append(style);
 w.matchMedia=()=>({matches:false,addListener(){},removeListener(){},addEventListener(){},removeEventListener(){}});
 w.ResizeObserver=class{observe(){}unobserve(){}disconnect(){}};
 w.structuredClone=structuredClone;w.TextDecoder=TextDecoder;w.TextEncoder=TextEncoder;
@@ -32,10 +35,13 @@ const sub={id:'child',agentNickname:'Mocha',parentThreadId:'a',preview:'Test the
 const sampleReply='**Ready**\n\n<script>bad()</script>\n\n![no](https://example.org/no.png)\n\n[unsafe](javascript:bad())\n\n\x60\x60\x60js\nconst data=1;\n\x60\x60\x60';
 const data={a:[{id:'test',status:'completed',items:[msg('aa',sampleReply)]}],b:[],child:[{id:'check',status:'completed',items:[msg('bb','Clock ok')]}]};
 const exampleSkill={name:'test-tools',description:'Check a project',path:'/demo/skills/test-tools/SKILL.md',enabled:true};
-let slowFile;
+let slowFile,locked=true;
 const stub=({id,method,params})=>{
   if(!method||method==='initialized')return;
-  if(method==='thread/resume' && params.threadId==='b'){
+  if(['thread/turns/list','thread/read'].includes(method)&&params.threadId==='empty'){
+    queueMicrotask(()=>rpc({id,error:{message:'thread not loaded: empty'}}));return;
+  }
+  if(locked && method==='thread/resume' && params.threadId==='b'){
     queueMicrotask(()=>rpc({id,error:{code:-32600,message:'thread b already has an active writer'}}));
     return;
   }
@@ -48,6 +54,7 @@ const stub=({id,method,params})=>{
     'account/rateLimits/read':{rateLimits:{limitId:'codex',primary:{usedPercent:22,windowDurationMins:300,resetsAt:Math.ceil(Date.now()/1000)+2500},secondary:{usedPercent:40,windowDurationMins:10080}}},
     'thread/turns/list':{data:data[params?.threadId]||[],nextCursor:null},
     'thread/resume':{thread:list.find(t=>t.id===params.threadId)},
+    'thread/unsubscribe':{status:'unsubscribed'},
     'thread/fork':{thread:{id:'branch',cwd:'/demo/second',forkedFromId:'b',name:'Other session',status:{type:'idle'}}},
     'thread/start':{thread:{id:'new-thread',cwd:params.cwd,status:{type:'idle'}}},
     'thread/name/set':{},
@@ -93,7 +100,7 @@ const run=async()=>{
   const key=(key,extra={})=>draft.dispatchEvent(new w.KeyboardEvent('keydown',{key,bubbles:true,cancelable:true,...extra}));
   const picked=()=>$('#choices [aria-selected=true] .choice-name')?.textContent;
   const chooseFile=()=>new Promise(resolve=>setTimeout(resolve,125));
-  const switchTo=name=>$$('.session').find(s=>s.textContent.includes(name)).click();
+  const switchTo=name=>$$('.session').find(s=>s.querySelector('.session-name').textContent===name).click();
   type('/');assert.equal($('#palette').hidden,false);assert.equal(picked(),'/status');
   // A tall shell can leave less space above the input than below it.
   $('#workspace').getBoundingClientRect=()=>({top:46,bottom:492});
@@ -162,6 +169,10 @@ const run=async()=>{
   assert.equal($$('.agent').length,1);
   type('Keep my unsent text $test');await wait();key('Enter');$('#send').click();await wait();
   assert.equal($('#writerNotice').hidden,false);assert.equal(draft.value,'Keep my unsent text $test-tools ');
+  assert.ok($('#retry').classList.contains('primary'));
+  assert.equal(w.getComputedStyle($('#retry')).color,w.getComputedStyle($('#send')).color,
+    'Retry must keep the primary button foreground on the accent background');
+  assert.equal($('#useShared').hidden,true);
   assert.ok(!$('#alert').textContent.includes('active writer'));
   assert.ok(!events.some(e=>e.method==='thread/fork'||e.method==='turn/start'));
   $('#fork').click();await wait();
@@ -234,6 +245,48 @@ const run=async()=>{
   send('offline',{error:'Connection interrupted.'});await wait();
   assert.ok($('#send').disabled);
   assert.equal($('#reconnect').hidden,false);
+  send('connected',{shared:false});await wait();
+  signal('thread/started',{thread:{id:'empty',name:'Unstored chat',cwd:'/demo/second',status:{type:'notLoaded'}}});
+  await wait();switchTo('Unstored chat');await wait();
+  assert.equal($('#alert').hidden,true);
+  assert.match($('#feed').textContent,/saved (history|transcript)/i);
+  assert.doesNotMatch($('#feed').textContent,/thread not loaded/);
+  assert.match($('#feed').textContent,/Connect to shared Codex/);
+  const prior=events.filter(e=>['turn/start','thread/fork','thread/start'].includes(e.method)).length;
+  type('Unsent note');$('#newHere').click();await wait();
+  assert.equal(draft.value,'Unsent note');
+  assert.equal($('#cwd').textContent,'second');
+  switchTo('Other session');await wait();
+  type('Try the original');$('#send').click();await wait();
+  assert.equal($('#useShared').hidden,false);
+  assert.equal(draft.value,'Try the original');
+  rpc({id:401,method:'item/commandExecution/requestApproval',params:{threadId:'a',command:'echo test'}});
+  $('#useShared').click();await wait();
+  assert.ok(!packets.some(p=>p.type==='tryShared'));
+  signal('serverRequest/resolved',{threadId:'a',requestId:401});await wait();
+  $('#useShared').click();await wait();
+  assert.equal(packets.at(-1).type,'tryShared');
+  assert.equal($('#send').disabled,true);
+  send('sharedUnavailable');await wait();
+  assert.match($('#connection').textContent,/Standalone/);
+  assert.equal($('#send').disabled,false);
+  assert.equal(draft.value,'Try the original');
+  $('#useShared').click();locked=false;send('connected',{shared:true});await wait();
+  assert.match($('#connection').textContent,/Shared/);
+  assert.ok($('#alert').hidden && $('#writerNotice').hidden);
+  assert.equal(events.filter(e=>['turn/start','thread/fork','thread/start'].includes(e.method)).length,prior);
+  assert.equal(draft.value,'Try the original');
+  $('#send').click();await wait();
+  const original=events.filter(e=>e.method==='turn/start'&&e.params.threadId==='b');
+  assert.equal(original.length,1);
+  assert.equal(original[0].params.input[0].text,'Try the original');
+  assert.equal($('#writerNotice').hidden,true);
+  switchTo('Test session');await wait();
+  assert.ok(!events.some(e=>e.method==='thread/unsubscribe'&&e.params.threadId==='b'));
+  signal('turn/completed',{threadId:'b',turn:{id:'turn-2',status:'completed',items:[]}});
+  await wait();
+  assert.equal(events.filter(e=>e.method==='thread/unsubscribe'&&e.params.threadId==='b').length,1);
+  console.log('ok • missing history, shared retry, no silent sends and idle release');
   assert.equal(errors.length,0);
   console.log('ok • xterm multi-pane initialization, output, exit, session isolation and disconnect');
 };
