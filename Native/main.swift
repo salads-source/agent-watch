@@ -7,7 +7,7 @@ final class WorkspaceWindow: NSWindow {
     override func sendEvent(_ event: NSEvent) {
         let point = event.locationInWindow
         if event.type == .leftMouseDown, point.x > 82, point.x < frame.width-410,
-           point.y > frame.height-46 {
+           point.y > frame.height-50 {
             if event.clickCount == 2 { performZoom(nil) }
             else { performDrag(with: event) }
             return
@@ -48,7 +48,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMess
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
         view = WKWebView(frame: .zero, configuration: config)
         view.navigationDelegate = self
-        view.underPageBackgroundColor = NSColor(calibratedWhite: 0.07, alpha: 1)
+        view.underPageBackgroundColor = NSColor(calibratedWhite: 0.039, alpha: 1)
         let available = NSScreen.main?.visibleFrame.size ?? NSSize(width: 1440, height: 900)
         window = WorkspaceWindow(contentRect: NSRect(x: 0, y: 0, width: min(1500, available.width - 32),
                                                height: min(960, available.height - 32)),

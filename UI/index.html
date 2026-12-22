@@ -12,25 +12,34 @@
 <header id="top">
   <div id="windowName">
     <svg viewBox="0 0 16 16" class="alien" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M3 1h2v2h6V1h2v2h-1v2h2v2h2v5h-2V9h-1v4h-2v2H9v-2H7v2H5v-2H3V9H2v3H0V7h2V5h2V3H3zm1 6v3h2V7zm6 0v3h2V7z"/></svg>
-    Agent Watch
+    <span>Agent <span>Watch</span></span>
   </div>
-  <div class="grow drag"></div>
-  <button id="attention" class="warn" hidden></button>
-  <span id="connection" class="tiny"><i class="dot"></i>Connecting</span>
-  <button id="reconnect" hidden>Reconnect</button>
-  <i class="divider"></i>
-  <button data-action="sessions" data-icon="left" title="Toggle sessions  ⌘B"></button>
-  <button data-action="shell" data-icon="terminal" title="Toggle shell  ⌘J"></button>
-  <button data-action="office" data-icon="right" title="Toggle office  ⇧⌘O"></button>
+  <div class="trail grow">
+    <span id="projectMark"></span><span id="cwd">Project</span><span class="slash">/</span>
+    <h2 id="subject">New session</h2>
+  </div>
+  <div class="controls">
+    <button id="attention" class="warn" hidden></button>
+    <span id="connection" class="tiny"><i class="dot"></i>Connecting</span>
+    <button id="reconnect" hidden>Reconnect</button>
+    <button data-action="find" data-icon="search" title="Find in chat or shell  ⌘F"></button>
+    <button id="folder" data-action="choose" data-icon="folder" title="Choose a project for a new session  ⌘O"></button>
+    <i class="divider"></i>
+    <button data-action="sessions" data-icon="left" title="Toggle sessions  ⌘B"></button>
+    <button data-action="shell" data-icon="terminal" title="Toggle shell  ⌘J"></button>
+    <button data-action="office" data-icon="right" title="Toggle office  ⇧⌘O"></button>
+  </div>
 </header>
 <div id="workspace">
-  <nav>
-    <div class="bar"><h2>Sessions</h2><div class="grow"></div>
-      <button data-icon="refresh" data-action="refresh" title="Refresh sessions and usage  ⌘R"></button>
-      <button class="primary" data-icon="plus" data-action="new" title="New session  ⌘N"></button>
+  <nav aria-label="Sessions">
+    <div class="nav-in line">
+      <label class="search grow"><span data-icon="search"></span><input id="query" autocomplete="off" placeholder="Search" aria-label="Find a session"><kbd>⌘K</kbd></label>
+      <button data-icon="write" data-action="new" title="New session  ⌘N"></button>
     </div>
-    <div class="nav-in">
-      <label class="search"><span data-icon="search"></span><input id="query" autocomplete="off" placeholder="Find a session" aria-label="Find a session"><kbd>⌘K</kbd></label>
+    <div class="bar">
+      <h3 class="grow" id="listTitle">Recent sessions</h3>
+      <button data-icon="group" id="groupProjects" title="Group sessions by project" aria-pressed="false"></button>
+      <button data-icon="refresh" data-action="refresh" title="Refresh sessions and usage  ⌘R"></button>
     </div>
     <div id="threadList" class="scroll"></div>
     <div id="usage">
@@ -42,10 +51,6 @@
   <div id="navResize" class="resize" role="separator" aria-label="Resize sessions"></div>
   <main>
     <section id="conversation">
-      <div class="bar"><span class="accent" data-icon="prompt"></span><h2 id="subject">New session</h2><div class="grow"></div>
-        <button data-action="find" data-icon="search" title="Find in terminal  ⌘F"></button>
-        <button id="folder" data-action="choose" title="Choose a project for a new session  ⌘O"><span data-icon="folder"></span><span id="cwd">Project</span></button>
-      </div>
       <div id="alert" role="status" hidden></div>
       <section id="writerNotice" role="status" hidden>
         <strong>This chat is open on another Codex server</strong>
@@ -57,9 +62,9 @@
         </div>
       </section>
       <div id="feed" class="scroll" tabindex="0" aria-label="Session history"></div>
-      <button id="jump" hidden>↓ Latest</button>
       <section id="request" class="scroll" hidden></section>
       <div id="compose">
+        <button id="jump" hidden data-icon="down" title="Jump to latest"></button>
         <section id="palette" aria-label="Prompt tools" hidden>
           <div class="line palette-head">
             <h3 id="paletteTitle"></h3><span id="paletteCount" class="tiny"></span>
@@ -72,21 +77,24 @@
           <div id="paletteHint" class="line tiny"></div>
         </section>
         <div id="busy" class="line" hidden><i class="dot"></i><span class="grow"></span><button id="interrupt" title="Interrupt turn">■ Stop</button></div>
-        <div id="references" class="line" aria-label="Prompt references" hidden></div>
         <div class="editor">
-          <b>❯</b>
-          <textarea id="draft" rows="1" placeholder="Ask Codex anything…" aria-label="Prompt Codex" aria-autocomplete="list" aria-controls="choices" aria-haspopup="listbox" aria-describedby="inputHelp" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off"></textarea>
-          <button id="send" class="primary" data-icon="send" title="Send  ↵"></button>
+          <div id="references" class="line" aria-label="Prompt references" hidden></div>
+          <textarea id="draft" rows="1" placeholder="Ask anything, @ files, $ skills, / commands" aria-label="Prompt Codex" aria-autocomplete="list" aria-controls="choices" aria-haspopup="listbox" aria-describedby="inputHelp" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off"></textarea>
+          <div class="line hints">
+            <button id="promptFiles" data-icon="attach" title="Mention a project file  @"></button>
+            <button id="promptCommands" title="Browse commands  /" aria-label="Commands">/</button>
+            <button id="promptSkills" title="Skills, apps and plugins  $" aria-label="Skills, apps and plugins">$</button>
+            <button id="mode" hidden title="Leave plan mode">Plan ×</button>
+            <div class="grow"></div>
+            <button id="model" title="Choose model and reasoning effort"></button>
+            <button id="send" class="primary" data-icon="send" title="Send  ↵"></button>
+          </div>
         </div>
-        <div class="line hints">
-          <button id="promptCommands" title="Browse commands  /" aria-label="Commands">/</button>
-          <button id="promptSkills" title="Skills, apps and plugins  $" aria-label="Skills, apps and plugins">$</button>
-          <button id="promptFiles" title="Mention a project file  @" aria-label="Mention a file">@</button>
-          <button id="mode" hidden title="Leave plan mode">Plan ×</button>
-          <button id="model" title="Choose model and reasoning effort"></button>
-          <div class="grow"></div><span>⇧↵ newline</span><button data-action="shell">⌘J shell</button>
-        </div>
-        <span id="inputHelp" class="sr-only">Type slash for commands, dollar for skills and apps, or at for files. Use arrow keys, Tab or Return to choose, Escape to dismiss.</span>
+        <span id="inputHelp" class="sr-only">Type slash for commands, dollar for skills and apps, or at for files. Use arrow keys, Tab or Return to choose, Escape to dismiss. Shift Return for a new line.</span>
+        <footer>
+          <span id="location" class="line"></span><span id="branch" class="line"></span>
+          <span class="grow"></span><button id="total"></button><span id="tokens"></span><span id="quota"></span>
+        </footer>
       </div>
     </section>
     <div class="resize" id="shellResize" hidden role="separator" aria-label="Resize shell"></div>
@@ -108,7 +116,7 @@
     </div>
   </main>
   <div id="officeResize" class="resize" role="separator" aria-label="Resize office"></div>
-  <aside>
+  <aside aria-label="Pixel office">
     <div class="bar"><span data-icon="office"></span><h2>Office</h2><div class="grow"></div><span class="tiny" id="headCount"></span>
       <button id="motion" data-icon="pause" title="Pause office animation"></button>
       <button data-action="expand" data-icon="expand" title="Expand or restore office  ⌘3"></button>
@@ -126,11 +134,6 @@
     </div>
   </aside>
 </div>
-<footer>
-  <span data-icon="folder"></span><span id="location" class="ellipsis"></span>
-  <span id="branch" class="line"></span><span class="grow"></span>
-  <button id="total" class="tiny"></button><span id="tokens"></span><span id="quota"></span>
-</footer>
 <dialog id="confirm"><h2></h2><p></p><div class="line"><div class="grow"></div><button id="cancel">Cancel</button><button class="danger" id="accept">Close shell</button></div></dialog>
 <script src="vendor/marked.js"></script>
 <script src="vendor/xterm.js"></script>

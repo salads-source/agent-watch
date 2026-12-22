@@ -120,8 +120,8 @@ globalThis.Shells = class {
     const term=new Terminal({
       allowProposedApi:false,cursorBlink:true,scrollback:8000,fontSize:this.font,lineHeight:1.14,
       fontFamily:'Menlo, monospace',cursorStyle:'block',macOptionIsMeta:true,
-      theme:{background:'#111216',foreground:'#e5e6ef',cursor:'#98e6c7',selectionBackground:'#4e4868',
-        black:'#383947',red:'#ff8f93',green:'#91dfb3',yellow:'#f7cf8d',blue:'#88bcff',magenta:'#cca8ff',cyan:'#8cddd9'}
+      theme:{background:'#0a0a0a',foreground:'#e5e5e5',cursor:'#f5f5f5',selectionBackground:'#284777',
+        black:'#404040',red:'#ff8f93',green:'#91dfb3',yellow:'#f7cf8d',blue:'#88bcff',magenta:'#cca8ff',cyan:'#8cddd9'}
     });
     const search=new SearchAddon.SearchAddon();
     term.loadAddon(search);
