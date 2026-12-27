@@ -184,3 +184,14 @@ test('leaving a chat can release only an idle attachment, once',async()=>{
   await release;
   assert.equal(t.draft,'Keep me');
 });
+
+test('earlier pages stay in order when turns start in the same second',async()=>{
+  const client=new Watch.Client(()=>{});
+  client.connected=true;
+  const turn=id=>({id,startedAt:5,status:'completed',items:[]});
+  const t=client.upsert({id:'x',status:{type:'idle'}});
+  const pages=[{data:[turn('d'),turn('c')],nextCursor:'1'},{data:[turn('b'),turn('a')],nextCursor:null}];
+  client.rpc=async()=>pages.shift();
+  await client.history(t);await client.history(t,{older:true});
+  assert.deepEqual(t.turns.map(v=>v.id),['a','b','c','d']);
+});

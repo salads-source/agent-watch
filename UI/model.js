@@ -103,12 +103,12 @@
     if (ix < 0) turn.items.push(item);
     else turn.items[ix] = {...turn.items[ix],...item};
   }
-  function mergeTurns(t, entries, keepActive = true) {
-    const byId = new Map(t.turns.map(turn => [turn.id,turn]));
-    for (const turn of entries) {
-      if (turn.id === t.running && byId.has(turn.id) && keepActive) continue;
-      byId.set(turn.id, cleanTurn(turn));
-    }
+  function mergeTurns(t, entries, older = false) {
+    const loaded = new Map(t.turns.map(turn => [turn.id,turn]));
+    const fresh = entries.filter(turn => turn.id !== t.running || !loaded.has(turn.id)).map(turn => [turn.id,cleanTurn(turn)]);
+    // Start times are whole seconds. Put an earlier page first, so turns that
+    // began in the same second stay in order. A repeated ID takes the new copy.
+    const byId = new Map([...(older ? fresh : []),...loaded,...fresh]);
     t.turns = [...byId.values()].sort((a,b) => (a.startedAt || 0) - (b.startedAt || 0));
   }
   class Client {
@@ -499,7 +499,7 @@
         const page = await this.readPage(t,older);
         if (!older && t.running) return;
         const chronological = page.data.slice().reverse();
-        mergeTurns(t,chronological);
+        mergeTurns(t,chronological,older);
         // Refreshing the newest page preserves the oldest loaded boundary.
         // A complete read supersedes that boundary, even after an earlier sync.
         if (page.completeHistory || older || !t.syncedAt) t.older = page.nextCursor;
