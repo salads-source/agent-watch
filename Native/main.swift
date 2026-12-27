@@ -22,6 +22,11 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMess
     private var window: NSWindow!
     private var view: WKWebView!
     private lazy var server = CodexConnection { [weak self] packet in self?.post(packet) }
+    private lazy var claude = ClaudeHost(approved: { folder in
+        let saved = Set(UserDefaults.standard.stringArray(forKey:"claudeFolders") ?? [])
+        return ClaudeStore.within(folder) { saved.contains($0) }
+    }, confirm: { [weak self] folder, done in self?.confirmFolder(folder,done) },
+       post: { [weak self] packet in self?.post(packet) })
     private let activity = ActivityReader()
     private var generation: Int { server.generation }
     private var terminals: [String: ShellSession] = [:]
@@ -195,6 +200,26 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMess
         }
     }
 
+    // The CLI skips its own trust prompt when another program starts it, so
+    // this app has to ask before a folder's settings can run anything.
+    private func confirmFolder(_ folder: String, _ done: @escaping (Bool) -> Void) {
+        guard window.attachedSheet == nil else { done(false); return }
+        let alert = NSAlert()
+        alert.messageText = "Do you trust the files in this folder?"
+        alert.informativeText = "\(folder)\n\nClaude can read files here. Settings, hooks and MCP servers saved in this folder can run commands on your Mac."
+        alert.addButton(withTitle:"Cancel")
+        alert.addButton(withTitle:"Trust Folder")
+        alert.beginSheetModal(for:window) { [weak self] response in
+            guard let self, !self.quitting else { return }
+            let allowed = response == .alertSecondButtonReturn
+            if allowed {
+                let saved = UserDefaults.standard.stringArray(forKey:"claudeFolders") ?? []
+                UserDefaults.standard.set(Array(Set(saved + [folder])).sorted(),forKey:"claudeFolders")
+            }
+            done(allowed)
+        }
+    }
+
     private func shell(_ packet: [String:Any]) {
         guard let id = packet["id"] as? String else { return }
         let cols = UInt16(clamping:min(1200,max(10,packet["cols"] as? Int ?? 80)))
@@ -229,7 +254,12 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMess
         switch packet["type"] as? String {
         case "ready":
             loaded = true
-            post(["type":"config","home":Environment.home,
+            #if WINDOW_TEST
+            let hasClaude = false
+            #else
+            let hasClaude = Environment.claude != nil
+            #endif
+            post(["type":"config","home":Environment.home,"claude":hasClaude,
                   "layout":UserDefaults.standard.dictionary(forKey:"layout") ?? [:]])
             #if WINDOW_TEST
             DispatchQueue.main.asyncAfter(deadline: .now()+0.5) {
@@ -272,6 +302,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMess
                 }
             } else if request["id"] == nil || (request["result"] == nil && request["error"] == nil) { return }
             server.send(request)
+        case "claude": claude.receive(packet)
         case "spawn","input","resize","close": shell(packet)
         case "activity":
             if let rows = packet["rows"] as? [[String:String]] {
@@ -325,6 +356,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMess
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         loaded = false
         server.stop()
+        claude.stop()
         for terminal in terminals.values { terminal.stop() }
         runningTurns = 0
         webView.reload()
@@ -335,13 +367,14 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMess
         if !terminals.isEmpty || runningTurns > 0 {
             let alert = NSAlert()
             alert.messageText = "Quit Agent Watch?"
-            alert.informativeText = "This closes \(terminals.count) shell(s) and can interrupt \(runningTurns) running Codex turn(s)."
+            alert.informativeText = "This closes \(terminals.count) shell(s) and can interrupt \(runningTurns) running turn(s)."
             alert.addButton(withTitle:"Keep Working")
             alert.addButton(withTitle:"Quit")
             if alert.runModal() != .alertSecondButtonReturn { return .terminateCancel }
         }
         quitting = true
         server.stop()
+        claude.stop()
         for terminal in terminals.values { terminal.stop() }
         return .terminateNow
     }

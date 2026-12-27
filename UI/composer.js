@@ -1,12 +1,12 @@
 'use strict';
 (() => {
   const {el}=WatchUI;
-  const {commands,tokenAt,rank,edited,insert,Catalog}=WatchCompletions;
+  const {commandsFor,tokenAt,rank,edited,insert,Catalog}=WatchCompletions;
   const $=selector=>document.querySelector(selector);
   class Composer {
-    constructor({client,session,resize,submit,run,post}) {
-      Object.assign(this,{client,session,resize,submit,run,post});
-      this.catalog=new Catalog(client);
+    constructor({clientFor,session,resize,submit,run,post}) {
+      Object.assign(this,{clientFor,session,resize,submit,run,post});
+      this.catalogs=new Map();
       this.panel=$('#palette');this.draft=$('#draft');this.list=$('#choices');
       this.result=$('#toolResult');this.revision=0;this.entries=[];
       const field=this.draft;
@@ -29,8 +29,9 @@
       $('#promptSkills').onclick=()=>this.trigger('$');
       $('#promptCommands').onclick=()=>{
         if(!field.value)this.trigger('/');
-        else this.choices('Commands',commands,entry=>this.run(entry.name,'',true));
+        else this.choices('Commands',commandsFor(this.client.provider),entry=>this.run(entry.name,'',true));
       };
+      $('#agent').onclick=()=>this.run('agent','',true);
       $('#model').onclick=()=>this.run('model','',true);
       $('#mode').onclick=()=>this.run('default','',true);
       document.addEventListener('pointerdown',event=>{
@@ -42,6 +43,14 @@
         }
       });
     }
+    // Skills, models and files come from the agent that owns the open chat.
+    get client(){return this.clientFor(this.session());}
+    get catalog() {
+      const client=this.client;
+      if(!this.catalogs.has(client))this.catalogs.set(client,new Catalog(client));
+      return this.catalogs.get(client);
+    }
+    refresh(client){this.catalogs.get(client)?.clear();}
     close() {
       this.revision++;clearTimeout(this.timer);
       this.panel.hidden=true;
@@ -66,7 +75,8 @@
       row.hidden=!shell&&!refs.length;
       if(row.hidden){row.replaceChildren();return;}
       if(shell){
-        row.replaceChildren(el('span','warn','Shell · Runs outside the sandbox after confirmation'));
+        row.replaceChildren(el('span','warn',this.client.provider==='claude'?
+          'Shell · Claude chats use the terminal below. Press ⌘J':'Shell · Runs outside the sandbox after confirmation'));
         return;
       }
       const children=document.createDocumentFragment();
@@ -216,7 +226,20 @@
         if(drill)this.suggest();
       };
       if(sigil==='/'){
-        this.choices('Commands',rank(commands,query),take,'↑ ↓  navigate     ⇥  complete     ↵  run     esc  dismiss','Unknown command. Try /help or start with // for literal text.');
+        const own=commandsFor(this.client.provider);
+        const list=more=>this.choices('Commands',rank([...own,...more],query),take,
+          '↑ ↓  navigate     ⇥  complete     ↵  run     esc  dismiss','Unknown command. Try /help or start with // for literal text.');
+        list([]);
+        if(this.client.provider!=='claude'||!this.client.connected)return;
+        // Claude Code reports its own commands and skills. Add them when they
+        // arrive, unless the person has typed or moved on since.
+        const opened=this.revision;
+        this.catalog.commands(t).then(more=>{
+          if(opened!==this.revision||t!==this.session())return;
+          const at=this.index;
+          list(more.filter(c=>!own.some(o=>o.name===c.name)));
+          this.highlight(at);
+        },()=>{});
         return;
       }
       if(!this.client.connected)return;

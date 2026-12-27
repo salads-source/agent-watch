@@ -2,25 +2,25 @@
 // Only explicitly implemented commands can execute. No slash text is relayed
 // to a shell, and commands such as /status never create or resume a thread.
 (() => {
-  const {title,contextPercent,windows,countdown}=Watch;
-  const {commands}=WatchCompletions;
+  const {title,contextPercent,windows,countdown,agentName}=Watch;
+  const {commandsFor}=WatchCompletions;
   const option=(label,detail,value)=>({label,detail,kind:'option',value});
   function modelLabel(t) {
     const next=t.nextSettings||{};
     const tier='serviceTier' in next?next.serviceTier:t.serviceTier;
-    return [next.model||t.model||'Codex default',next.effort||t.reasoningEffort,tier==='priority'?'Fast':''].filter(Boolean).join(' · ');
+    return [next.model||t.model||agentName(t)+' default',next.effort||t.reasoningEffort,tier==='priority'?'Fast':''].filter(Boolean).join(' · ');
   }
   function usageRows(client) {
     const limits=client.limits;
     const entries={...limits?.rateLimitsByLimitId};
-    if(limits?.rateLimits)entries[limits.rateLimits.limitId||'codex'] ||= limits.rateLimits;
+    if(limits?.rateLimits)entries[limits.rateLimits.limitId||client.provider] ||= limits.rateLimits;
     const rows=[];
     for(const [id,bucket] of Object.entries(entries))for(const meter of windows(bucket)) {
       const label=(Object.keys(entries).length>1?(bucket.limitName||id)+' · ':'')+meter.label;
       const at=meter.reset?' · '+new Date(meter.reset*1000).toLocaleString():'';
       rows.push([label,meter.left+'% left · '+countdown(meter.reset)+at]);
     }
-    if(!rows.length)rows.push(['Usage','No rate limits reported by Codex.']);
+    if(!rows.length)rows.push(['Usage','No rate limits reported by '+client.name+'.']);
     if(client.limitError||!client.connected)rows.push(['Refresh',client.usageAt?'Cached · '+new Date(client.usageAt*1000).toLocaleString():'Unavailable']);
     return rows;
   }
@@ -30,7 +30,8 @@
       (100-percent)+'% left · '+t.usage.last.totalTokens.toLocaleString()+' / '+t.usage.modelContextWindow.toLocaleString()+' used';
     const kids=client.children(t.id),active=kids.filter(k=>['working','waiting'].includes(client.state(k))).length;
     const rows=[
-      ['Session',title(t)],['State',client.state(t)+' · '+(client.connected?(client.shared?'Shared':'Standalone'):'Offline')],
+      ['Session',title(t)],['Agent',client.name],
+      ['State',client.state(t)+(client.connected?client.provider==='claude'?'':client.shared?' · Shared':' · Standalone':' · Offline')],
       [t.nextSettings?'Next turn':'Model',modelLabel(t)],['Mode',next.mode||t.mode||'default'],
       ['Project',t.cwd||'None selected'],['Subagents',active+' active · '+kids.length+' total'],['Context',context]
     ];
@@ -49,7 +50,7 @@
   function modelPicker(ui,t,models,args,stage) {
     const [name,effort,extra]=args.split(/\s+/);
     if(extra)throw Error('Use /model followed by a model and optionally a reasoning effort.');
-    if(!models.length)throw Error('Codex returned no available models.');
+    if(!models.length)throw Error('No models are available to this account.');
     const choose=(m,requested)=>{
       const model=m.model||m.id;
       const options=m.supportedReasoningEfforts||[];
@@ -71,9 +72,9 @@
       return;
     }
     const active=t.nextSettings?.model||t.model;
-    const rows=models.map(m=>option(m.displayName||m.model||m.id,(m.model===active?'Current · ':'')+m.description,m));
+    const rows=models.map(m=>option(m.displayName||m.model||m.id,(active&&[m.model,m.resolved].includes(active)?'Current · ':'')+m.description,m));
     ui.choices('Choose model',rows,entry=>choose(entry.value));
-    ui.highlight(Math.max(0,models.findIndex(m=>active?m.model===active:m.isDefault)));
+    ui.highlight(Math.max(0,models.findIndex(m=>active?[m.model,m.resolved].includes(active):m.isDefault)));
   }
   async function run(host,name,args='',keep=false) {
     const {ui,client,session,render,post,command,deliver}=host;
@@ -91,7 +92,7 @@
       clear();ui.info(title,body);
     };
     const load=heading=>{
-      if(!client.connected)throw Error('Reconnect to Codex and try again.');
+      if(!client.connected)throw Error('Reconnect to '+client.name+' and try again.');
       ticket=ui.pending(heading);
     };
     const prepare=prefix=>{
@@ -115,7 +116,15 @@
       if(t.sending||t.running||t.status?.type==='active'||t.remote)throw Error('Wait for this turn to finish first.');
     };
     try {
-      if(args&&!['model','fast','plan','skills','apps','plugins','mention','new','clear','resume','agents','rename','review','goal','mcp','find'].includes(name)){
+      if(client.provider==='claude'&&!commandsFor('claude').some(c=>c.name===name)) {
+        load('Checking Claude commands');
+        const match=(await ui.catalog.commands(t)).find(c=>c.name.toLowerCase()===name);
+        if(!here())return;
+        if(!match)throw Error('Claude has no command with this name. Type /help for commands, or // to send a literal slash.');
+        idle();
+        return await send('/'+match.name+(args?' '+args:''));
+      }
+      if(args&&!['agent','model','fast','plan','skills','apps','plugins','mention','new','clear','resume','agents','rename','review','goal','mcp','find'].includes(name)){
         throw Error('This command takes no arguments. Your draft is unchanged.');
       }
       switch(name) {
@@ -135,11 +144,25 @@
             ['@','Search project files and folders'],['$','Skills, apps and plugins'],
             ['!command','Review a local shell command before running it'],
             ['//text','Send a literal slash at the start of a message'],
-            ...commands.map(c=>[c.label,c.detail])]);return;
+            ...commandsFor(client.provider).map(c=>[c.label,c.detail])]);return;
         case 'pwd':show('Working directory',t.cwd||'Choose a folder with ⌘O.');return;
         case 'skills': case 'apps': case 'plugins': case 'mention': {
           if(/\s/.test(args))throw Error('Enter a single search word, or select from the picker.');
           clear();ui.trigger(name==='mention'?'@':'$',name==='mention'?null:name,args);return;
+        }
+        case 'agent': {
+          if(!t.local||t.sending)throw Error('This chat belongs to '+client.name+'. Start a new one with /new to choose another agent.');
+          if(!host.hasClaude())throw Error('Claude Code was not found. Install it, then reopen Agent Watch.');
+          const agents=[option('Codex','Start this chat with Codex','codex'),option('Claude','Start this chat with Claude Code','claude')];
+          const pick=row=>{host.setAgent(t,row.value);ui.info('Agent',row.label+' will answer in this chat.');};
+          if(args){
+            const row=agents.find(a=>a.value===args.toLowerCase());
+            if(!row)throw Error('Use /agent codex or /agent claude.');
+            clear();pick(row);return;
+          }
+          clear();
+          ui.choices('Choose an agent',agents,pick);
+          ui.highlight(agents.findIndex(a=>a.value===client.provider));return;
         }
         case 'model': {
           load('Loading available models');
@@ -176,7 +199,7 @@
           idle();
           const mode=name==='default'||args==='off'?'default':'plan';
           if(name==='plan'&&args&&args!=='off'&&args!=='on')return await send(args,{mode});
-          clear();stage({mode},'Next turn',mode==='plan'?'Plan mode · Use /default to return to coding.':'Default mode · Codex can implement changes.');return;
+          clear();stage({mode},'Next turn',mode==='plan'?'Plan mode · Use /default to return to coding.':'Default mode · '+client.name+' can implement changes.');return;
         }
         case 'copy': {
           const text=lastReply(t);
@@ -248,7 +271,8 @@
           const rows=[];
           let cursor;
           do {
-            const page=await client.rpc('mcpServerStatus/list',{limit:50,cursor,...(t.attached?{threadId:t.id}:{})});
+            const page=await client.rpc('mcpServerStatus/list',{limit:50,cursor,...(t.attached?{threadId:t.id}:{}),
+              ...(client.provider==='claude'?{cwd:t.cwd}:{})});
             if(!here())return;
             for(const server of page.data){
               const names=Object.keys(server.tools||{});

@@ -10,11 +10,14 @@ enum ServiceError: LocalizedError {
 
 enum Environment {
     static var home: String { FileManager.default.homeDirectoryForCurrentUser.path }
-    static var codex: String? {
+    static var codex: String? { tool("codex", override:"AGENT_WATCH_CODEX") }
+    static var claude: String? { tool("claude", override:"AGENT_WATCH_CLAUDE") }
+
+    private static func tool(_ name: String, override: String) -> String? {
         let values = ProcessInfo.processInfo.environment
-        let paths = (values["PATH"] ?? "").split(separator: ":").map { String($0) + "/codex" }
-        return ([values["AGENT_WATCH_CODEX"], home + "/.local/bin/codex",
-                 "/opt/homebrew/bin/codex", "/usr/local/bin/codex"].compactMap { $0 } + paths)
+        let paths = (values["PATH"] ?? "").split(separator: ":").map { String($0) + "/" + name }
+        return ([values[override], home + "/.local/bin/" + name,
+                 "/opt/homebrew/bin/" + name, "/usr/local/bin/" + name].compactMap { $0 } + paths)
             .first { $0.hasPrefix("/") && FileManager.default.isExecutableFile(atPath: $0) }
     }
 
