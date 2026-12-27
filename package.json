@@ -2,10 +2,10 @@
   "name": "agent-watch-local",
   "version": "1.1.0",
   "private": true,
-  "description": "Local macOS terminal for Codex sessions and interactive shells",
+  "description": "Local macOS terminal for Codex and Claude sessions and interactive shells",
   "scripts": {
     "build": "./build.sh",
-    "test": "node --test Tests/*.test.cjs && node Tests/live.cjs && node Tests/writer.cjs && node Tests/paginated.cjs && node Tests/ui.cjs && Tests/native.sh",
+    "test": "node --test Tests/*.test.cjs && node Tests/live.cjs && node Tests/writer.cjs && node Tests/paginated.cjs && node Tests/ui.cjs && node Tests/claude-ui.cjs && node Tests/claude-live.cjs && Tests/native.sh",
     "test:window": "Tests/window.sh"
   },
   "devDependencies": {

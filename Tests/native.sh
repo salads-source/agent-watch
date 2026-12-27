@@ -7,3 +7,5 @@ swiftc -swift-version 5 -module-cache-path .build/ModuleCache -import-objc-heade
 .build/native-smoke
 swiftc -swift-version 5 -module-cache-path .build/ModuleCache -import-objc-header Native/Terminal.h Native/Services.swift Native/ControlChannel.swift Tests/ControlSmoke.swift .build/Terminal.o -o .build/control-smoke
 AGENT_WATCH_CODEX="$PWD/Tests/control-peer.py" .build/control-smoke
+swiftc -swift-version 5 -module-cache-path .build/ModuleCache -import-objc-header Native/Terminal.h Native/Services.swift Native/ControlChannel.swift Native/Claude.swift Tests/ClaudeSmoke.swift .build/Terminal.o -o .build/claude-smoke
+.build/claude-smoke

@@ -10,6 +10,7 @@
     ['default', 'Return to normal coding mode'],
     ['skills', 'Insert a skill from this project or your account'],
     ['mention', 'Find a project file or folder'],
+    ['agent', 'Choose Codex or Claude for a new chat'],
     ['apps', 'Insert a connected app'],
     ['plugins', 'Insert an enabled plugin'],
     ['usage', 'Check remaining usage and reset times'],
@@ -21,8 +22,8 @@
     ['subagents', 'Inspect a subagent’s activity'],
     ['review', 'Review changes or provide review instructions'],
     ['diff', 'Inspect local Git changes'],
-    ['init', 'Prepare a prompt to create or update AGENTS.md'],
-    ['compact', 'Ask Codex to summarize this conversation'],
+    ['init', 'Prepare a prompt to create or update project instructions'],
+    ['compact', 'Summarize this conversation to free up context'],
     ['goal', 'View, set, pause, resume or clear the thread goal'],
     ['copy', 'Copy the last assistant message'],
     ['mcp', 'List connected MCP servers and tools'],
@@ -34,10 +35,14 @@
     ['refresh', 'Reload sessions, skills and usage'],
     ['help', 'Show commands and keyboard shortcuts']
   ].map(([name,detail])=>({name,label:'/'+name,detail,kind:'command'}));
+  // These rely on Codex features. In a Claude chat the same name falls
+  // through to Claude Code's own command, if it has one.
+  const codexOnly=new Set(['fast','apps','plugins','goal','review','init']);
+  const commandsFor=provider=>provider==='claude'?commands.filter(c=>!codexOnly.has(c.name)):commands;
   // An initial slash is special only for a single command word. Absolute
   // paths, URLs, escaped //text and slashes later in a sentence are ordinary.
   function parse(text) {
-    const match=/^\/([a-z][a-z0-9_-]*)(?:\s+([\s\S]*))?$/i.exec(text);
+    const match=/^\/([a-z][a-z0-9_:-]*)(?:\s+([\s\S]*))?$/i.exec(text);
     if(!match)return null;
     const name=match[1].toLowerCase(),args=(match[2]||'').trim();
     return {name,args,known:commands.some(c=>c.name===name)};
@@ -45,8 +50,8 @@
   function tokenAt(text,start,end=start) {
     if(start!==end||start<1||start>text.length||text.startsWith('!'))return null;
     const before=text.slice(0,start),after=text.slice(start);
-    if(/^\/[a-z0-9_-]*$/i.test(before)&&!/^([\w-]*[/\\.])/.test(after)){
-      const suffix=/^[a-z0-9_-]*/i.exec(after)[0];
+    if(/^\/[a-z0-9_:-]*$/i.test(before)&&!/^([\w-]*[/\\.])/.test(after)){
+      const suffix=/^[a-z0-9_:-]*/i.exec(after)[0];
       // Returning to a command with arguments should never discard them.
       if(!after.slice(suffix.length).trim())return {sigil:'/',query:before.slice(1),start:0,end:start+suffix.length};
     }
@@ -155,6 +160,9 @@
             item:{type:'skill',name:s.name,path:s.path}}));
       });
     }
+    async commands(t) {
+      return (await this.skills(t)).map(s=>({name:s.item.name,label:'/'+s.item.name,detail:s.detail,kind:'command'}));
+    }
     apps(t) {
       return this.cached('apps:'+t.id,async()=>{
         const params=t.attached?{threadId:t.id}:{};
@@ -191,5 +199,5 @@
       return data;
     }
   }
-  globalThis.WatchCompletions={commands,parse,tokenAt,edited,insert,inputs,rank,Catalog};
+  globalThis.WatchCompletions={commands,commandsFor,parse,tokenAt,edited,insert,inputs,rank,Catalog};
 })();

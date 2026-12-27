@@ -45,7 +45,7 @@
     </div>
     <div id="threadList" class="scroll"></div>
     <div id="usage">
-      <div class="line"><h3>Usage remaining</h3><div class="grow"></div><button id="usageRefresh" data-icon="refresh" title="Refresh usage"></button></div>
+      <div class="line"><h3 id="usageTitle">Usage remaining</h3><div class="grow"></div><button id="usageRefresh" data-icon="refresh" title="Refresh usage"></button></div>
       <select id="buckets" hidden aria-label="Usage bucket"></select>
       <div id="limits"></div>
     </div>
@@ -55,7 +55,7 @@
     <section id="conversation">
       <div id="alert" role="status" hidden></div>
       <section id="writerNotice" role="status" hidden>
-        <strong>This chat is open on another Codex server</strong>
+        <strong id="writerTitle"></strong>
         <p id="writerHelp"></p>
         <div class="line">
           <button id="retry" class="primary">Retry in this chat</button>
@@ -82,7 +82,7 @@
         <div class="editor">
           <div id="references" class="line" aria-label="Prompt references" hidden></div>
           <div class="prompt-line"><span data-icon="prompt"></span>
-            <textarea id="draft" rows="1" placeholder="Ask anything, @ files, $ skills, / commands" aria-label="Prompt Codex" aria-autocomplete="list" aria-controls="choices" aria-haspopup="listbox" aria-describedby="inputHelp" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off"></textarea>
+            <textarea id="draft" rows="1" placeholder="Ask anything, @ files, $ skills, / commands" aria-label="Prompt" aria-autocomplete="list" aria-controls="choices" aria-haspopup="listbox" aria-describedby="inputHelp" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off"></textarea>
           </div>
           <div class="line hints">
             <button id="promptFiles" data-icon="attach" title="Mention a project file  @"></button>
@@ -90,6 +90,7 @@
             <button id="promptSkills" title="Skills, apps and plugins  $" aria-label="Skills, apps and plugins">$</button>
             <button id="mode" hidden title="Leave plan mode">Plan ×</button>
             <div class="grow"></div>
+            <button id="agent" hidden></button>
             <button id="model" title="Choose model and reasoning effort"></button>
             <button id="send" class="primary" data-icon="send" title="Send  ↵"></button>
           </div>
@@ -141,6 +142,7 @@
 <script src="vendor/xterm.js"></script>
 <script src="vendor/addon-search.js"></script>
 <script src="model.js"></script>
+<script src="claude.js"></script>
 <script src="agents.js"></script>
 <script src="shells.js"></script>
 <script src="transcript.js"></script>

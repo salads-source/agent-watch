@@ -3,7 +3,7 @@
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const {el,Transcript}=WatchUI;
-const {Client,now,title,compact,basename,countdown,windows,contextPercent,last}=Watch;
+const {Client,agentName,now,title,compact,basename,countdown,windows,contextPercent,last}=Watch;
 const paths={
   copy:'M9 9h12v12H9zM15 6V3H3v12h3',
   write:'M13 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8M9 15l1-4 9-9 3 3-9 9z',
@@ -44,10 +44,18 @@ for(const target of $$('[data-icon]')){
 const post=event=>window.webkit.messageHandlers.agentWatch.postMessage(event);
 let home='',seq=0,selected,agentId,layout={nav:268,office:0,shell:43,font:14};
 let historySearch=false,findIndex=-1,findNodes=[],requestId=null,refreshFrame=0,lastUI=0,allDirty=true;
-let autoOpen=true,autoScroll=true,searchTimer,lastQuotaReset=0,tryingShared=false;
+let autoOpen=true,autoScroll=true,searchTimer,tryingShared=false,hasClaude=false;
 const closedProjects=new Set(),local=new Map();
-const client=new Client(post,onChange);
-const agents=new AgentPanel($('#agentPanel'),client,icon,inspect);
+// Codex and Claude keep separate sessions, limits and connections behind the
+// same client. Every action goes to the agent that owns the chat.
+const codex=new Client(post,(kind,id)=>onChange(kind,id,codex));
+const bridge=new WatchClaude.Bridge(post,(method,params)=>codex.rpc(method,params));
+const claude=bridge.connect(new Client(packet=>packet.type==='rpc'?bridge.handle(packet.request):post(packet),
+  (kind,id)=>onChange(kind,id,claude),'claude'));
+const clients={codex,claude},everyone=Object.values(clients);
+const clientFor=t=>clients[t?.provider]||codex;
+const waiting=()=>everyone.flatMap(c=>[...c.requests.values()]);
+const agents=new AgentPanel($('#agentPanel'),clientFor,icon,inspect);
 const feed=$('#feed'),draft=$('#draft');
 const transcript=new Transcript(feed,post,icon);
 const btn=(label,action,css='')=>{const b=el('button',css,label);b.onclick=action;return b;};
@@ -72,10 +80,10 @@ function age(t) {
   return s<60?'now':s<3600?Math.floor(s/60)+'m':s<86400?Math.floor(s/3600)+'h':Math.floor(s/86400)+'d';
 }
 function roots() {
-  return [...local.values(),...client.threads.values()].filter(t=>!t.parentThreadId)
+  return [...local.values(),...everyone.flatMap(c=>[...c.threads.values()])].filter(t=>!t.parentThreadId)
     .sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0));
 }
-function session(id){return local.get(id)||client.threads.get(id);}
+function session(id){return local.get(id)||codex.threads.get(id)||claude.threads.get(id);}
 function parentOf(t) {
   const seen=new Set();
   while(t?.parentThreadId && !seen.has(t.id)){
@@ -85,9 +93,27 @@ function parentOf(t) {
   }
   return t;
 }
-function newSession(folder='',name='') {
+// New chats use the last agent chosen, or whichever one is available.
+function preferred() {
+  if(!hasClaude)return 'codex';
+  if('claude' in layout)return layout.claude?'claude':'codex';
+  return !codex.connected&&!codex.connecting&&claude.connected?'claude':'codex';
+}
+function setAgent(t,provider,chosen=true) {
+  if(t.provider===provider||!t.local||t.sending)return;
+  t.provider=provider;
+  // Models, skills and connectors belong to the previous agent.
+  t.nextSettings=undefined;
+  t.refs=(t.refs||[]).filter(ref=>ref.kind==='file');
+  if(chosen){
+    layout.claude=provider==='claude';
+    post({type:'layout',value:layout});
+  }
+  if(t===selected){composer.references();render();}
+}
+function newSession(folder='',name='',provider=preferred()) {
   autoOpen=false;
-  const t={id:'draft-'+(++seq),local:true,cwd:folder,name,createdAt:now(),updatedAt:now(),turns:[],draft:''};
+  const t={id:'draft-'+(++seq),local:true,provider,cwd:folder,name,createdAt:now(),updatedAt:now(),turns:[],draft:''};
   if(selected?.local&&!selected.draft&&!shell.groups.has(selected.id)&&!selected.sending) local.delete(selected.id);
   local.set(t.id,t);
   selectSession(t);
@@ -99,7 +125,7 @@ function selectSession(t) {
   clearFind();
   if(selected && selected!==t && selected.local&&!selected.draft&&!selected.sending&&!shell.groups.has(selected.id))local.delete(selected.id);
   if(selected) selected.scrollBottom=feed.scrollHeight-feed.scrollTop-feed.clientHeight;
-  if(selected!==t)client.releaseIdle(selected);
+  if(selected&&selected!==t)clientFor(selected).releaseIdle(selected);
   selected=t;agentId=t.id;autoScroll=true;
   clearTimeout(searchTimer);
   closedProjects.delete(t.cwd);
@@ -107,7 +133,7 @@ function selectSession(t) {
   draft.value=t.draft||'';
   resizeDraft();
   shell.select(t.id,t.cwd||home);
-  if(!t.local&&!t.running&&(t.changedOnDisk || !t.syncedAt || now()-t.syncedAt>5))client.history(t);
+  if(!t.local&&!t.running&&(t.changedOnDisk || !t.syncedAt || now()-t.syncedAt>5))clientFor(t).history(t);
   checkLocal();
   updateChildren();
   render(true);
@@ -127,10 +153,10 @@ function projectMark(cwd) {
   return mark;
 }
 function sessionRow(t,waiting) {
-  const state=waiting?'waiting':client.state(t);
+  const state=waiting?'waiting':clientFor(t).state(t);
   const row=btn('',()=>{autoOpen=false;selectSession(t)},'session '+state);
   row.dataset.session=t.id;
-  row.title=[title(t),shortPath(t.cwd),t.gitInfo?.branch].filter(Boolean).join(' · ');
+  row.title=[title(t),hasClaude&&agentName(t),shortPath(t.cwd),t.gitInfo?.branch].filter(Boolean).join(' · ');
   row.setAttribute('aria-pressed',t===selected);
   const info=el('span','session-info grow');
   const meta=el('span','line meta');
@@ -146,6 +172,7 @@ function sessionRow(t,waiting) {
   label.append(el('span','session-name',title(t)),signal);
   info.append(label);
   if(t.gitInfo?.branch)meta.append(icon('branch'),el('span','ellipsis',t.gitInfo.branch));
+  if(hasClaude)meta.append(el('span','agent-tag '+t.provider,agentName(t)));
   if(meta.childNodes.length)info.append(meta);
   row.append(info);
   return row;
@@ -158,8 +185,8 @@ $('#groupProjects').onclick=()=>{
 };
 function renderList() {
   const box=$('#threadList'),q=$('#query').value.trim().toLowerCase();
-  const matches=roots().filter(t=>!q||[title(t),t.cwd,t.preview,t.gitInfo?.branch].join(' ').toLowerCase().includes(q));
-  const pending=new Set([...client.requests.values()].map(r=>parentOf(session(r.params.threadId))?.id));
+  const matches=roots().filter(t=>!q||[title(t),t.cwd,t.preview,t.gitInfo?.branch,hasClaude&&agentName(t)].join(' ').toLowerCase().includes(q));
+  const pending=new Set(waiting().map(r=>parentOf(session(r.params.threadId))?.id));
   $('#groupProjects').setAttribute('aria-pressed',!!layout.groupProjects);
   $('#listTitle').textContent=q?'Search results':layout.groupProjects?'Projects':'Recent sessions';
   const result=document.createDocumentFragment();
@@ -185,9 +212,11 @@ function renderList() {
     }
     for(const t of items)result.append(sessionRow(t,pending.has(t.id)));
   }
-  if(!matches.length)result.append(el('div','empty-note',q?'No loaded sessions match.':client.connecting?'Connecting to Codex…':'Choose a project to start a session.'));
-  if(client.listError)result.append(el('div','empty-note',client.listError));
-  if(client.cursor)result.append(btn('Load older sessions',()=>client.list(true),'tiny'));
+  if(!matches.length)result.append(el('div','empty-note',q?'No loaded sessions match.':everyone.some(c=>c.connecting)?'Connecting…':'Choose a project to start a session.'));
+  for(const c of everyone)if(c.listError)result.append(el('div','empty-note',(hasClaude?c.name+' · ':'')+c.listError));
+  if(everyone.some(c=>c.cursor))result.append(btn('Load older sessions',()=>{
+    for(const c of everyone)if(c.cursor)c.list(true);
+  },'tiny'));
   const scroll=box.scrollTop,focus=document.activeElement;
   const key=focus?.dataset.session?'session':'project';
   const id=box.contains(focus)?focus.dataset[key]:undefined;
@@ -195,12 +224,13 @@ function renderList() {
   if(id!==undefined)[...box.children].find(row=>row.dataset[key]===id)?.focus({preventScroll:true});
 }
 function renderUsage() {
-  const snap=client.limits;
+  const client=clientFor(selected),snap=client.limits;
+  $('#usageTitle').textContent=hasClaude?client.name+' usage remaining':'Usage remaining';
   const buckets={...snap?.rateLimitsByLimitId};
-  if(snap?.rateLimits)buckets[snap.rateLimits.limitId||'codex'] ||= snap.rateLimits;
+  if(snap?.rateLimits)buckets[snap.rateLimits.limitId||client.provider] ||= snap.rateLimits;
   const select=$('#buckets');
   const keys=Object.keys(buckets).filter(key=>windows(buckets[key]).length);
-  const value=keys.includes(select.value)?select.value:keys.includes('codex')?'codex':keys[0];
+  const value=keys.includes(select.value)?select.value:keys.includes(client.provider)?client.provider:keys[0];
   if([...select.options].map(o=>o.value).join(',')!==keys.join(',')){
     select.replaceChildren(...keys.map(k=>new Option(buckets[k].limitName||k,k)));
   }
@@ -211,7 +241,8 @@ function renderUsage() {
   target.replaceChildren();
   $('#usageRefresh').disabled=client.readingUsage||!client.connected;
   if(!meters.length){
-    const note=el('div','note',client.limitError?'Usage unavailable. Sign in with Codex or try again.':client.connected?'Waiting for usage data…':'Connect Codex to see usage.');
+    const note=el('div','note',client.limitError?'Usage unavailable. Sign in with '+client.name+' or try again.':
+      !client.connected?'Connect '+client.name+' to see usage.':client.usageAt?'No usage limits reported for this account.':'Waiting for usage data…');
     note.title=client.limitError||'';
     target.append(note);
   }
@@ -234,20 +265,25 @@ function renderUsage() {
   if(meters.length && stale)target.append(el('p','note','Last updated '+age(client.usageAt)));
   $('#quota').textContent=meters.length?(stale?'Cached · ':'')+meters[0].left+'% left · '+countdown(meters[0].reset):'';
 }
-function onChange(kind,id) {
+function onChange(kind,id,client) {
   // If the user left mid-turn, wait for completion before unsubscribing.
   if(kind==='thread' && id!==selected?.id)client.releaseIdle(client.threads.get(id));
-  if(kind==='catalog'||kind==='offline'||kind==='ready')composer.catalog.clear();
-  if(kind==='offline')composer.close();
+  if(kind==='catalog'||kind==='offline'||kind==='ready')composer.refresh(client);
+  if(kind==='offline'&&client===clientFor(selected))composer.close();
+  if(kind==='offline'||kind==='ready')for(const t of local.values()){
+    // An untouched draft can follow whichever agent turns out to be available.
+    if(!t.draft&&!t.nextSettings)setAgent(t,preferred(),false);
+  }
   if(selected?.draft||shell.group?.visible)autoOpen=false;
-  if(kind==='list'&&autoOpen){
+  // Wait for both agents so the most recent session of either one opens.
+  if((kind==='list'||kind==='offline')&&autoOpen&&everyone.every(c=>c.settled)){
     const recent=roots().find(t=>!t.local);
     if(recent){autoOpen=false;selectSession(recent);}
-    else if(client.connected&&!client.listError)newSession();
+    else if(everyone.some(c=>c.connected)&&!everyone.some(c=>c.listError))newSession();
   }
   if (kind==='agents'||kind==='history'&&id===selected?.id)updateChildren();
   if (kind==='request') {
-    const req=[...client.requests.values()][0];
+    const [req]=waiting();
     if(req && parentOf(session(req.params.threadId))?.id===selected?.id && $('main').classList.contains('max-shell'))shell.maximize();
   }
   if(kind!=='stream')allDirty=true;
@@ -256,13 +292,14 @@ function onChange(kind,id) {
   });
 }
 function checkLocal(){
-  if(!client.connected||!selected)return;
-  const kids=client.children(selected.id);
+  if(!codex.connected||!selected)return;
+  const kids=clientFor(selected).children(selected.id);
   const order=[selected,session(agentId),...kids.slice(0,3),...roots().slice(0,20),...kids.slice(-12)];
   const rows=[...new Set(order)].filter(t=>t?.path&&!t.running&&!t.sending).map(t=>({id:t.id,path:t.path}));
   if(rows.length)post({type:'activity',rows});
 }
 function updateChildren(){
+  const client=clientFor(selected);
   if(!selected || selected.local || !client.connected)return;
   const kids=client.children(selected.id);
   // Keep reads bounded even when a session has many previous runs. Prioritize
@@ -286,13 +323,13 @@ function inspect(t){
 }
 
 function pendingHere() {
-  const requests=[...client.requests.values()];
+  const requests=waiting();
   const belongs=r=>parentOf(session(r.params.threadId))?.id===selected?.id;
   return requests.find(belongs)||requests.find(r=>!session(r.params.threadId));
 }
 function renderRequest(){
   const box=$('#request'),req=pendingHere();
-  const count=client.requests.size;
+  const count=waiting().length;
   $('#attention').hidden=count===0;
   $('#attention').textContent=count+' need'+(count===1?'s':'')+' input';
   box.hidden=!req;
@@ -303,6 +340,7 @@ function renderRequest(){
   const owner=session(p.threadId);
   const who=owner?.parentThreadId?AgentPanel.nameOf(owner,1):title(owner||{});
   const buttons=el('div','line');
+  const client=everyone.find(c=>c.requests.has(id));
   const reply=result=>client.reply(id,result);
   box.replaceChildren(el('strong','',who+' · Input required'));
   if(!owner)box.append(el('p','','Thread '+(p.threadId||'unknown')));
@@ -312,9 +350,9 @@ function renderRequest(){
     const answerBtn=btn('Submit',()=>{
       const entries=Object.create(null);
       for(const [key,read] of Object.entries(answers)){
-        const value=read().trim();
-        if(!value)return;
-        entries[key]={answers:[value]};
+        const values=read().map(value=>value.trim()).filter(Boolean);
+        if(!values.length)return;
+        entries[key]={answers:values};
       }
       reply({answers:entries});
     },'primary');
@@ -323,20 +361,35 @@ function renderRequest(){
       const field=el('input');field.type=q.isSecret?'password':'text';
       field.placeholder='Type your answer';field.autocomplete='off';
       field.setAttribute('aria-label',q.question);
-      const options=el('select');
-      if(q.options?.length){
+      const options=el('select'),checks=[];
+      if(q.multiple&&q.options?.length){
+        const group=el('div','checks');
+        group.setAttribute('role','group');group.setAttribute('aria-label',q.question);
+        for(const o of q.options){
+          const label=el('label','line'),check=el('input');
+          check.type='checkbox';check.value=o.label;
+          label.append(check,el('span','',[o.label,o.description].filter(Boolean).join(' — ')));
+          checks.push(check);group.append(label);
+        }
+        box.append(group);
+      }else if(q.options?.length){
         options.append(new Option('Select an answer',''));
         for(const o of q.options)options.append(new Option([o.label,o.description].filter(Boolean).join(' — '),o.label));
         options.setAttribute('aria-label',q.question);
         box.append(options);
       }
       if(q.isOther||!q.options?.length)box.append(field);
-      answers[q.id]=()=>field.value||options.value;
+      answers[q.id]=()=>checks.length?[...checks.filter(c=>c.checked).map(c=>c.value),field.value]:[field.value||options.value];
     }
     buttons.append(btn('Skip',()=>reply({answers:{}})),answerBtn);
   } else if(method==='mcpServer/elicitation/request'){
     box.append(el('p','','This connector needs a form or external sign-in. Continue in a supported Codex client.'),el('pre','',p.message||p.serverName));
     buttons.append(btn('Decline',()=>reply({action:'decline',content:null,_meta:null})));
+  } else if(method==='item/tool/requestApproval'){
+    box.append(el('p','',p.title));
+    if(p.detail)box.append(el('pre','',p.detail));
+    buttons.append(btn(p.decline||'Decline',()=>reply({decision:'decline'})),
+      btn(p.accept||'Allow once',()=>reply({decision:'accept'}),'primary'));
   } else if(method==='item/permissions/requestApproval'){
     box.append(el('p','','Additional permissions requested'),el('pre','',[p.cwd,JSON.stringify(p.permissions,null,2)].join('\n')));
     buttons.append(btn('Decline',()=>reply({permissions:{},scope:'turn'})),
@@ -344,7 +397,7 @@ function renderRequest(){
   } else {
     const item=owner?.turns.find(t=>t.id===p.turnId)?.items.find(i=>i.id===p.itemId);
     const file=method==='item/fileChange/requestApproval';
-    const action=file?item?.changes?.map(c=>c.path+'\n'+c.diff).join('\n'):p.command||item?.command;
+    const action=file?(p.changes||item?.changes)?.map(c=>c.path+'\n'+c.diff).join('\n'):p.command||item?.command;
     box.append(el('p','',file?'Allow file changes?':'Allow command execution?'));
     box.append(el('pre','',[p.cwd||owner?.cwd,p.grantRoot,action,
       p.networkApprovalContext&&JSON.stringify(p.networkApprovalContext)].filter(Boolean).join('\n')));
@@ -355,7 +408,7 @@ function renderRequest(){
   box.append(buttons);
 }
 $('#attention').onclick=()=>{
-  const req=[...client.requests.values()][0];
+  const [req]=waiting();
   if(!req)return;
   const thread=parentOf(session(req.params.threadId));
   if(thread)selectSession(thread);
@@ -363,6 +416,7 @@ $('#attention').onclick=()=>{
   renderRequest();$('#request').scrollTop=0;
 };
 function welcome(){
+  const client=clientFor(selected);
   const root=el('div','center'),body=el('div','welcome');
   const mark=$('#windowName .brand-mark').cloneNode(true);
   body.append(mark);
@@ -371,16 +425,16 @@ function welcome(){
     const source=selected;
     const create=btn('New chat here',()=>{
       if(source!==selected)return;
-      newSession(source.cwd);
+      newSession(source.cwd,'',source.provider);
       selected.nextSettings=source.nextSettings&&{...source.nextSettings};
       composer.set(source.draft||'',source.refs||[]);
       draft.focus();
     });
     create.id='newHere';
     body.append(el('h1','','Chat unavailable'),
-      el('p','','Codex could not find a saved transcript. If this chat was just opened elsewhere, try loading it again after the first message. A new chat keeps your draft and project.'),
+      el('p','',client.name+' could not find a saved transcript. If this chat was just opened elsewhere, try loading it again after the first message. A new chat keeps your draft and project.'),
       btn('Retry loading',()=>client.history(source),'primary'),create);
-    if(!client.shared && !source.writerConflict)body.append(btn('Connect to shared Codex',tryShared));
+    if(client===codex && !client.shared && !source.writerConflict)body.append(btn('Connect to shared Codex',tryShared));
   }
   else if(selected.historyError)body.append(el('p','',selected.historyError),btn('Retry',()=>client.history(selected)));
   else if(selected.sending||selected.running)body.append(el('p','','Starting turn…'));
@@ -393,32 +447,33 @@ function welcome(){
   root.append(body);return root;
 }
 function canSend(t){
+  const client=clientFor(t);
   const elsewhere=(t.remote||t.status?.type==='active')&&!client.targetTurn(t);
   return client.connected&&!t.branching&&!t.sending&&!(t.loading&&!t.syncedAt)&&!elsewhere&&!client.needsLogin;
 }
 function updateComposer(){
   if(!selected)return;
-  const steering=client.targetTurn(selected);
+  const client=clientFor(selected),steering=client.targetTurn(selected);
   const busyElsewhere=(selected.remote||selected.status?.type==='active')&&!steering;
   const slash=WatchCompletions.parse(draft.value);
   $('#send').disabled=(!canSend(selected)&&!slash)||!draft.value.trim();
   $('#retry').disabled=$('#send').disabled;
   $('#send').title=slash?'Run command':shellText(draft.value)?'Review shell command':steering?'Send follow-up':'Send';
   $('#send').setAttribute('aria-label',$('#send').title);
-  const hint=draft.clientWidth<330?'Ask Codex anything…':'Ask anything, @ files, $ skills, / commands';
+  const hint=draft.clientWidth<330?'Ask '+client.name+' anything…':'Ask anything, @ files, $ skills, / commands';
   draft.placeholder=busyElsewhere?'Session active elsewhere…':!selected.cwd?'Choose a project to send a prompt…':steering?'Send a follow-up…':hint;
 }
 function render(full=true) {
   if(!selected)return;
-  const t=selected;
+  const t=selected,client=clientFor(t);
   if(full){
     const connected=$('#connection');
     connected.className='tiny '+(client.connected?'online':client.connecting?'':'offline');
-    connected.replaceChildren(el('i','dot'),client.connected?(client.shared?'Codex · Shared':'Codex · Standalone'):client.connecting?'Connecting':'Offline');
-    connected.title=client.shared?'Using the existing local Codex server':'Using a separate Codex server. Chats open in other clients may require a branch.';
+    connected.replaceChildren(el('i','dot'),client.connected?client===claude?'Claude':client.shared?'Codex · Shared':'Codex · Standalone':client.connecting?'Connecting':'Offline');
+    connected.title=client===claude?'Each Claude chat runs its own Claude Code process on this Mac.':client.shared?'Using the existing local Codex server':'Using a separate Codex server. Chats open in other clients may require a branch.';
     $('#reconnect').hidden=client.connected||client.connecting;
     renderList();renderUsage();renderRequest();
-    const active=[...client.threads.values()].filter(t=>t.running).length;
+    const active=everyone.flatMap(c=>[...c.threads.values()]).filter(t=>t.running).length;
     if(lastUI!==active){lastUI=active;post({type:'running',count:active});}
     $('#total').textContent=active?active+' running':client.children(t.id).length+' subagents';
     $('#subject').textContent=title(t);
@@ -434,16 +489,23 @@ function render(full=true) {
     $('#tokens').textContent=percent===null?'':'Context ~'+percent+'%';
     $('#tokens').title='Estimate from the last reported token count and model context window.';
     $('#model').replaceChildren(el('span','ellipsis',WatchCommands.modelLabel(t)),icon('down'));
+    $('#agent').hidden=!hasClaude;
+    $('#agent').disabled=!t.local||!!t.sending;
+    $('#agent').title=t.local?'Choose the agent for this chat':client.name+' owns this chat. Start a new session to use another agent.';
+    $('#agent').replaceChildren(el('span','',client.name),...(t.local?[icon('down')]:[]));
     $('#mode').hidden=(t.nextSettings?.mode||t.mode)!=='plan';
     $('#writerNotice').hidden=!t.writerConflict;
-    $('#writerHelp').textContent=client.shared
+    $('#writerTitle').textContent=client===claude?'This chat is open in another Claude Code session':'This chat is open on another Codex server';
+    $('#writerHelp').textContent=client===claude
+      ? 'Your draft is safe. Exit Claude Code where this chat is open, then retry. You can also continue in a branch.'
+      : client.shared
       ? 'Your draft is safe. Close this chat in the other client, then retry once it releases the chat. Branching is optional.'
       : 'Your draft is safe. Try shared Codex or close this chat in the other client, then retry. Branching is optional.';
-    $('#useShared').hidden=!!client.shared;
+    $('#useShared').hidden=!!client.shared||client===claude;
     $('#useShared').disabled=!client.connected;
     $('#fork').disabled=!client.connected||t.branching||t.sending;
     $('#fork').textContent=t.branching?'Creating branch…':'Continue in a branch';
-    const alert=client.error||(t.writerConflict?t.branchError:t.error)||(t.turns.length&&t.historyError)||(client.needsLogin?'Sign in with “codex login” in the shell (⌘J), then refresh with ⌘R.':'');
+    const alert=client.error||(t.writerConflict?t.branchError:t.error)||(t.turns.length&&t.historyError)||(client.needsLogin?'Sign in with “'+(client===claude?'claude auth login':'codex login')+'” in the shell (⌘J), then refresh with ⌘R.':'');
     $('#alert').hidden=!alert;
     $('#alert').textContent=alert||'';
     const busy=$('#busy');
@@ -472,10 +534,11 @@ function moveToBranch(source,copy) {
     draft.focus();
   }
 }
-const composer=new WatchComposer({client,session:()=>selected,resize:resizeDraft,submit,post,
+const composer=new WatchComposer({clientFor,session:()=>selected,resize:resizeDraft,submit,post,
   run:(...args)=>WatchCommands.run(commandHost,...args)});
 const commandHost={
-  ui:composer,client,session:()=>selected,post,render,command,deliver,newSession,branch:moveToBranch,
+  ui:composer,get client(){return clientFor(selected);},session:()=>selected,post,render,command,deliver,
+  newSession(folder,name){newSession(folder,name,selected?.provider);},branch:moveToBranch,setAgent,hasClaude:()=>hasClaude,
   search(query){
     command('search');$('#query').value=query;$('#query').oninput();
   },
@@ -497,13 +560,16 @@ function submit() {
   if(slash)return composer.run(slash.name,slash.args);
   if(text==='/'){composer.suggest();return;}
   if(text.trim()==='!'){composer.info('Shell command','Type ! followed by a command to review it before running.');return;}
+  if(shellText(text)&&clientFor(selected)===claude){
+    composer.info('Shell command','Claude chats use the terminal for shell commands. Press ⌘J to open it here.',true);return;
+  }
   if(shellText(text))return deliver(shellText(text),{operation:'shell'});
   const prompt=text.startsWith('//')?text.slice(1):text;
   return deliver(prompt,{refs:WatchCompletions.edited(text,prompt,selected.refs)});
 }
 async function deliver(text,options={}) {
-  const original=selected,raw=draft.value||(options.operation==='review'?'/review':''),refs=original.refs||[];
-  if(!canSend(original)){composer.info('Session busy','Wait for this session to become available or reconnect to Codex.',true);return;}
+  const original=selected,client=clientFor(original),raw=draft.value||(options.operation==='review'?'/review':''),refs=original.refs||[];
+  if(!canSend(original)){composer.info('Session busy','Wait for this session to become available or reconnect to '+client.name+'.',true);return;}
   if(!original.cwd){choose();return;}
   if(!text.trim()&&!options.operation)return;
   const input=WatchCompletions.inputs(text,options.refs);
@@ -519,7 +585,7 @@ async function deliver(text,options={}) {
     if(selected===target&&!draft.value&&composer.panel.hidden){
       if(options.operation==='goal')composer.info('Goal · '+(target.goal?.status||'saved'),target.goal?.objective||'Updated');
       if(options.operation==='clearGoal')composer.info('Goal','Goal cleared.');
-      if(options.operation==='compact')composer.info('Compaction','Codex accepted the request to summarize this conversation.');
+      if(options.operation==='compact')composer.info('Compaction',client.name+' accepted the request to summarize this conversation.');
     }
   }catch(e){
     target.error=e.message;
@@ -533,7 +599,8 @@ async function deliver(text,options={}) {
 $('#send').onclick=submit;
 $('#retry').onclick=submit;
 function tryShared(){
-  if(!client.connected || client.shared || !(selected?.writerConflict || selected?.historyUnavailable))return;
+  const client=codex;
+  if(clientFor(selected)!==codex || !client.connected || client.shared || !(selected?.writerConflict || selected?.historyUnavailable))return;
   // Switching servers releases every attachment on this connection.
   if(client.requests.size || client.pending.size ||
      [...client.threads.values()].some(t=>t.running || t.sending || t.branching || t.status?.type==='active')){
@@ -550,7 +617,7 @@ function tryShared(){
 }
 $('#useShared').onclick=tryShared;
 $('#fork').onclick=async()=>{
-  const source=selected;
+  const source=selected,client=clientFor(source);
   if(!source?.writerConflict||source.branching||source.sending)return;
   source.branchError='';
   try {
@@ -562,7 +629,7 @@ $('#fork').onclick=async()=>{
   render();
 };
 $('#interrupt').onclick=async()=>{
-  const t=selected;
+  const t=selected,client=clientFor(t);
   try{await client.interrupt(t);}catch(e){
     if(e.message.includes('no active turn')){
       t.running=null;t.status={type:'idle'};client.history(t);
@@ -570,14 +637,26 @@ $('#interrupt').onclick=async()=>{
     render();
   }
 };
-$('#reconnect').onclick=()=>{client.connecting=true;client.error='';render();post({type:'reconnect'});};
-$('#usageRefresh').onclick=()=>client.refreshUsage();
+function startClaude(){
+  const previous=selected;
+  claude.initialize().then(()=>{
+    if(claude.connected&&previous===selected&&clientFor(selected)===claude&&!selected.running)claude.history(selected,{quiet:true});
+  });
+}
+$('#reconnect').onclick=()=>{
+  const client=clientFor(selected);
+  client.connecting=true;client.error='';render();
+  if(client===claude)startClaude();else post({type:'reconnect'});
+};
+$('#usageRefresh').onclick=()=>clientFor(selected).refreshUsage();
 $('#buckets').onchange=renderUsage;
 $('#query').oninput=()=>{
   renderList();
   clearTimeout(searchTimer);
   const query=$('#query').value.trim();
-  if(query.length>1) searchTimer=setTimeout(()=>client.search(query).catch(()=>{}),300);
+  if(query.length>1) searchTimer=setTimeout(()=>{
+    for(const c of everyone)c.search(query).catch(()=>{});
+  },300);
 };
 $('#query').onkeydown=e=>{
   if(e.key==='Enter')$('#threadList .session')?.click();
@@ -662,12 +741,16 @@ function command(action) {
     case 'new':newSession(selected?.cwd);return;
     case 'search':
       layout.leftHidden=false;layout.expanded=false;applyLayout();$('#query').focus();$('#query').select();return;
-    case 'refresh':
-      composer.catalog.clear();
-      if(!client.connected&&!client.connecting){$('#reconnect').click();return;}
-      client.list();client.refreshAccount();client.refreshUsage();
+    case 'refresh': {
+      const client=clientFor(selected);
+      if(!client.connected&&!client.connecting)$('#reconnect').click();
+      for(const c of everyone.filter(c=>c.connected)){
+        composer.refresh(c);
+        c.list();c.refreshAccount();c.refreshUsage();
+      }
       if(!selected?.running)client.history(selected);
       return;
+    }
     case 'find':
       historySearch=!shell.group?.visible||!document.activeElement.closest('.pty');
       $('#finder').hidden=false;$('#findText').focus();$('#findText').select();return;
@@ -693,36 +776,40 @@ window.agentWatchReceive=packet=>{
   switch(packet.type){
     case 'config':
       home=packet.home;layout={...layout,...packet.layout};
+      hasClaude=!!packet.claude;
+      if(!hasClaude)claude.connecting=false;
       applyLayout(false);
       if(!selected){
         newSession();
         autoOpen=true;
       }
+      if(hasClaude)startClaude();
       break;
     case 'connected': {
       const previous=selected;
       if(tryingShared){
         tryingShared=false;
-        client.offline('');
+        codex.offline('');
       }
-      client.initialize(!!packet.shared).then(()=>{
-        if(client.connected && previous===selected && selected && !selected.running)client.history(selected,{quiet:true});
+      codex.initialize(!!packet.shared).then(()=>{
+        if(codex.connected && previous===selected && clientFor(selected)===codex && !selected.running)codex.history(selected,{quiet:true});
       });
       break;
     }
     case 'sharedUnavailable':
       if(tryingShared){
         tryingShared=false;
-        client.connected=true;
-        client.connecting=false;
+        codex.connected=true;
+        codex.connecting=false;
         composer.info('Shared Codex unavailable','Your standalone connection is still open. Start the shared Codex server before trying again.',true);
         render();
       }
       break;
-    case 'dispatched':client.dispatched(packet.id);break;
-    case 'offline':tryingShared=false;client.offline(packet.error);break;
-    case 'rpc':client.receive(JSON.parse(packet.line));break;
-    case 'activity':client.observe(packet.samples);break;
+    case 'dispatched':codex.dispatched(packet.id);break;
+    case 'offline':tryingShared=false;codex.offline(packet.error);break;
+    case 'rpc':codex.receive(JSON.parse(packet.line));break;
+    case 'claude':bridge.receive(packet);break;
+    case 'activity':codex.observe(packet.samples);break;
     case 'bytes':case 'exit':shell.receive(packet);break;
     case 'key':command(packet.command);break;
     case 'project': {
@@ -740,25 +827,30 @@ setInterval(()=>{
   if(!document.hidden&&!layout.rightHidden)agents.tick();
 },1000);
 setInterval(()=>{
-  if(!client.connected||document.hidden)return;
+  if(document.hidden||!everyone.some(c=>c.connected))return;
+  const client=clientFor(selected);
   checkLocal();
   updateChildren();
   if(selected?.remote&&!selected.running&&(!selected.path||selected.changedOnDisk))client.history(selected,{quiet:true});
-  const resets=windows(client.limits?.rateLimits).map(w=>w.reset).filter(n=>n && n<=now()&&n>lastQuotaReset);
-  if(resets.length && !client.readingUsage){
-    lastQuotaReset=Math.max(...resets);
-    client.refreshUsage();
+  for(const c of everyone){
+    const resets=windows(c.limits?.rateLimits).map(w=>w.reset).filter(n=>n && n<=now()&&n>(c.lastReset||0));
+    if(!c.connected||!resets.length||c.readingUsage)continue;
+    c.lastReset=Math.max(...resets);
+    c.refreshUsage();
   }
   if(now()-lastRefresh>=20){
     lastRefresh=now();
-    client.list();
+    for(const c of everyone)c.list();
     if(selected&&!selected.running&&!selected.local&&!selected.remote&&selected.updatedAt>=selected.syncedAt)
       client.history(selected,{quiet:true});
     renderUsage();
   }
 },4000);
 setInterval(()=>{
-  if(client.connected&&!document.hidden)client.refreshUsage();
+  if(document.hidden)return;
+  if(codex.connected)codex.refreshUsage();
+  // Without an open chat this starts a short-lived process, so ask less often.
+  if(claude.connected&&clientFor(selected)===claude&&(bridge.running||now()-claude.usageAt>600))claude.refreshUsage();
 },120000);
 post({type:'ready'});
 })();

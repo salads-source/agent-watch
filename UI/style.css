@@ -108,6 +108,9 @@ nav .bar svg,#usage svg{width:15px;height:15px}
 .session.working .signal{color:var(--ok)}
 .session.waiting .signal{color:var(--warn)}
 .session.failed .signal{color:var(--danger)}
+/* Written out as text, so the owner of a chat never depends on color. */
+.session .agent-tag{margin-left:auto;flex:none;color:#8ac9ff}
+.session .agent-tag.claude{color:#ffbd7a}
 nav:has(#groupProjects[aria-pressed=true]) .session{padding:6px 9px 6px 19px;min-height:32px;margin-bottom:2px}
 #usage{border-top:1px solid var(--line);padding:8px 17px 14px;max-height:40%;overflow:auto}
 #usage select{display:block;width:100%;font-size:12px;padding:3px;color:var(--text);background:var(--active)}
@@ -196,7 +199,9 @@ summary:hover{color:var(--ink)}
 .hints button{padding:4px 6px;min-width:27px;min-height:28px;font-size:14px}
 #promptFiles svg{width:18px;height:18px}
 #model{flex:0 1 auto;min-width:0;color:var(--text)}
-#model svg{width:14px;color:var(--dim)}
+#agent{color:var(--text)}
+#agent:disabled{opacity:1;color:var(--dim)}
+#model svg,#agent svg{width:14px;color:var(--dim)}
 #mode{font-weight:500;background:#102c25;color:var(--ok)}
 footer{height:32px;padding:0 9px;gap:12px;font-size:12px;color:var(--muted);white-space:nowrap}
 footer svg{width:14px;height:14px}
@@ -209,6 +214,8 @@ footer .line{min-width:0;gap:5px}
 #request p{margin:6px 0 9px}
 #request pre{max-height:200px;user-select:text;-webkit-user-select:text}
 #request input,#request select{background:var(--bg);border:1px solid var(--edge);margin:4px 0 9px;width:100%;padding:6px}
+#request .checks{display:grid;gap:4px;margin:4px 0 9px}
+#request .checks input{width:auto;margin:0}
 #request strong{color:var(--warn)}
 #request button{min-width:80px}
 #request .line{flex-wrap:wrap}

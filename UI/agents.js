@@ -6,7 +6,7 @@ globalThis.AgentPanel = class AgentPanel {
     failed:'Failed',waiting:'Needs input',unknown:'Last seen'};
 
   static nameOf(t,index){
-    return index===0?'Codex':Watch.compact(t.agentNickname||
+    return index===0?Watch.agentName(t):Watch.compact(t.agentNickname||
       Watch.basename(t.agentPath||t.agentRole||'Agent '+index));
   }
   static duration(seconds){
@@ -41,9 +41,9 @@ globalThis.AgentPanel = class AgentPanel {
     return {spans,total};
   }
 
-  constructor(panel,client,icon,inspect){
+  constructor(panel,clientFor,icon,inspect){
     this.el=WatchUI.el;
-    this.client=client;
+    this.clientFor=clientFor;
     this.icon=icon;
     this.inspect=inspect;
     this.list=panel.querySelector('#agents');
@@ -93,7 +93,7 @@ globalThis.AgentPanel = class AgentPanel {
     this.list.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest'});
   }
   render(parent,id){
-    const {client}=this;
+    const client=this.client=this.clientFor(parent);
     const previouslyUntimed=this.ruler.hidden;
     const team=[parent,...client.children(parent.id)];
     const current=team.find(t=>t.id===id)||parent;
@@ -222,7 +222,7 @@ globalThis.AgentPanel = class AgentPanel {
     header.lastChild.title=role;
     body.replaceChildren(header);
     if(t.local){
-      body.append(el('p','note','Send a prompt to see live activity. When Codex delegates work, each subagent appears on the same timeline.'));
+      body.append(el('p','note','Send a prompt to see live activity. When '+Watch.agentName(t)+' delegates work, each subagent appears on the same timeline.'));
       return;
     }
     const block=(label,text,markdown=false)=>{

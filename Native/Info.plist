@@ -13,9 +13,9 @@
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSPrincipalClass</key><string>NSApplication</string>
-  <key>NSHumanReadableCopyright</key><string>Agent Watch · Local Codex terminal</string>
-  <key>NSDesktopFolderUsageDescription</key><string>Use Desktop projects you select as the working directory for Codex and terminal processes.</string>
-  <key>NSDocumentsFolderUsageDescription</key><string>Open Documents projects you choose for Codex or a shell.</string>
+  <key>NSHumanReadableCopyright</key><string>Agent Watch · Local terminal for Codex and Claude</string>
+  <key>NSDesktopFolderUsageDescription</key><string>Use Desktop projects you select as the working directory for Codex, Claude and terminal processes.</string>
+  <key>NSDocumentsFolderUsageDescription</key><string>Open Documents projects you choose for Codex, Claude or a shell.</string>
   <key>NSDownloadsFolderUsageDescription</key><string>Use projects you select in Downloads.</string>
 </dict>
 </plist>

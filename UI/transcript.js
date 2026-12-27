@@ -84,7 +84,7 @@
       item.exitCode!=null?'Exit '+item.exitCode:null].filter(Boolean).join('\n');
     if(item.type==='fileChange')return item.changes.map(c=>c.path+'\n'+(c.diff||'')).join('\n');
     if(item.type==='collabAgentToolCall')return [item.prompt,...Object.values(item.agentsStates||{}).map(a=>a.message)].filter(Boolean).join('\n');
-    return item.agentPath || item.query || item.path || item.status || Watch.itemDescription(item);
+    return item.detail || item.agentPath || item.query || item.path || item.status || Watch.itemDescription(item);
   }
 
   const actionTypes=new Set(['commandExecution','webSearch','mcpToolCall','dynamicToolCall','collabAgentToolCall']);

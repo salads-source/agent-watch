@@ -1,9 +1,12 @@
-/* Session state for the Codex app-server v2 protocol. Pure data, independent of WebKit. */
+/* Session state for the Codex app-server v2 protocol. Pure data, independent of WebKit.
+   Claude chats use the same model through the bridge in claude.js. */
 'use strict';
 (() => {
   const now = () => Math.floor(Date.now() / 1000);
   const compact = value => String(value || '').replace(/\s+/g, ' ').trim();
   const last = seq => seq[seq.length - 1];
+  const names = {codex:'Codex',claude:'Claude'};
+  const agentName = t => names[t?.provider] || names.codex;
   const basename = path => String(path || '').split('/').filter(Boolean).pop() || path || 'No project';
   function title(t) {
     const base=compact(t.name) || compact(t.preview).slice(0, 120) || t.branchTitle || 'New session';
@@ -22,7 +25,7 @@
       case 'commandExecution': return item.command || 'Shell command';
       case 'fileChange': return 'Edit ' + (item.changes || []).map(c => basename(c.path)).join(', ');
       case 'mcpToolCall': return [item.server, item.tool].filter(Boolean).join(' / ');
-      case 'dynamicToolCall': return [item.namespace, item.tool].filter(Boolean).join(' / ');
+      case 'dynamicToolCall': return item.title || [item.namespace, item.tool].filter(Boolean).join(' / ');
       case 'collabAgentToolCall': return ({
         spawnAgent:'Spawn agent', wait:'Wait for agents', sendInput:'Send instructions',
         followupTask:'Assign follow-up', listAgents:'Check agents', interruptAgent:'Interrupt agent',
@@ -103,16 +106,18 @@
     if (ix < 0) turn.items.push(item);
     else turn.items[ix] = {...turn.items[ix],...item};
   }
-  function mergeTurns(t, entries, keepActive = true) {
-    const byId = new Map(t.turns.map(turn => [turn.id,turn]));
-    for (const turn of entries) {
-      if (turn.id === t.running && byId.has(turn.id) && keepActive) continue;
-      byId.set(turn.id, cleanTurn(turn));
-    }
+  function mergeTurns(t, entries, older = false) {
+    const loaded = new Map(t.turns.map(turn => [turn.id,turn]));
+    const fresh = entries.filter(turn => turn.id !== t.running || !loaded.has(turn.id)).map(turn => [turn.id,cleanTurn(turn)]);
+    // Start times are whole seconds. Put an earlier page first, so turns that
+    // began in the same second stay in order. A repeated ID takes the new copy.
+    const byId = new Map([...(older ? fresh : []),...loaded,...fresh]);
     t.turns = [...byId.values()].sort((a,b) => (a.startedAt || 0) - (b.startedAt || 0));
   }
   class Client {
-    constructor(post, change = () => {}) {
+    constructor(post, change = () => {}, provider = 'codex') {
+      this.provider = provider;
+      this.name = names[provider];
       this.post = post;
       this.change = change;
       this.seq = 0;
@@ -133,7 +138,9 @@
       return new Promise((resolve,reject) => {
         this.pending.set(id,{method,resolve,reject});
         // A native confirmation sheet may legitimately stay open for minutes.
-        if(method!=='thread/shellCommand')this.dispatched(id);
+        // The Claude bridge settles every request itself, including a first
+        // send that is waiting for the folder trust prompt.
+        if(method!=='thread/shellCommand'&&this.provider!=='claude')this.dispatched(id);
         this.post({type:'rpc',request:{id,method,params}});
       });
     }
@@ -191,13 +198,13 @@
         if (!task) return;
         clearTimeout(task.timer);
         this.pending.delete(id);
-        if (packet.error) task.reject(new Error(packet.error.message || 'Codex request failed.'));
+        if (packet.error) task.reject(new Error(packet.error.message || this.name+' request failed.'));
         else task.resolve(packet.result);
         return;
       }
       if (id != null) {
         if (['item/commandExecution/requestApproval','item/fileChange/requestApproval',
-             'item/tool/requestUserInput','item/permissions/requestApproval','mcpServer/elicitation/request'].includes(method)) {
+             'item/tool/requestUserInput','item/tool/requestApproval','item/permissions/requestApproval','mcpServer/elicitation/request'].includes(method)) {
           this.requests.set(id,packet);
           this.change('request',p.threadId);
         } else {
@@ -324,7 +331,7 @@
       if (t.running && meta.status?.type === 'notLoaded') delete meta.status;
       if (meta.status?.type === 'notLoaded') t.attached=false;
       if (!meta.preview && t.preview) delete meta.preview;
-      Object.assign(t,meta);
+      Object.assign(t,meta,{provider:this.provider});
       this.threads.set(t.id,t);
       return t;
     }
@@ -459,13 +466,16 @@
         if (older || !this.paged) this.cursor = resp.nextCursor;
         if (older) this.paged = true;
         this.listError = '';
+        this.listed = true;
         this.change('list');
         const sub = await this.rpc('thread/list',{limit:100,sortKey:'updated_at',sourceKinds:['subAgentThreadSpawn']});
         for (const t of sub.data) if (t.parentThreadId || t.source?.subagent?.thread_spawn) this.upsert(t);
         this.change('agents');
-      } catch(e) { this.listError = e.message; this.change('list'); }
+      } catch(e) { this.listError = e.message; this.listed = true; this.change('list'); }
       finally { this.polling = false; }
     }
+    // True once this agent's sessions are known, or known to be unavailable.
+    get settled() { return this.connected ? !!this.listed : !this.connecting; }
     async releaseIdle(t) {
       // Unsubscribe only this connection. Codex controls the grace period
       // and keeps the thread loaded if another subscriber still needs it.
@@ -499,7 +509,7 @@
         const page = await this.readPage(t,older);
         if (!older && t.running) return;
         const chronological = page.data.slice().reverse();
-        mergeTurns(t,chronological);
+        mergeTurns(t,chronological,older);
         // Refreshing the newest page preserves the oldest loaded boundary.
         // A complete read supersedes that boundary, even after an earlier sync.
         if (page.completeHistory || older || !t.syncedAt) t.older = page.nextCursor;
@@ -525,7 +535,7 @@
           const missing=noHistory(e);
           t.historyUnavailable=!older && !t.turns.length && missing;
           t.historyError=!missing ? e.message : t.historyUnavailable ? '' :
-            'Codex could not refresh this chat. Showing the messages already loaded.';
+            this.name+' could not refresh this chat. Showing the messages already loaded.';
         }
       } finally { t.loading = false; this.change('history',t.id); }
     }
@@ -554,7 +564,7 @@
       try {
         // Fork only on an explicit user action. No turn/start or implicit retry.
         const result=await this.rpc('thread/fork',{threadId:source.id,excludeTurns:true});
-        if (!result.thread?.id || result.thread.id===source.id) throw new Error('Codex did not create a separate thread.');
+        if (!result.thread?.id || result.thread.id===source.id) throw new Error(this.name+' did not create a separate thread.');
         const copy=this.upsert(result.thread);
         copy.attached=true;
         this.settings(copy,result);
@@ -597,7 +607,7 @@
           }
         } else if (!t.attached) {
           const result = await this.rpc('thread/resume',{threadId:t.id,excludeTurns:true});
-          if(result.thread?.id!==t.id)throw new Error('Codex did not reopen the selected chat.');
+          if(result.thread?.id!==t.id)throw new Error(this.name+' did not reopen the selected chat.');
           t.writerConflict=false;
           this.upsert(result.thread);
           this.settings(t,result);
@@ -634,7 +644,7 @@
           const request={threadId:t.id,input,...extra};
           const requestedMode=options.mode || mode || (model && t.mode==='plan'?'plan':null);
           if(requestedMode){
-            if(!model&&!t.model)throw Error('Choose a model with /model before switching modes.');
+            if(!model&&!t.model&&this.provider==='codex')throw Error('Choose a model with /model before switching modes.');
             request.collaborationMode={mode:requestedMode,settings:{
               model:model||t.model,reasoning_effort:effort??t.reasoningEffort??null,developer_instructions:null}};
           } else {
@@ -655,11 +665,11 @@
         if(/already has an active writer/i.test(e.message)){
           t.attached=false;
           t.writerConflict=true;
-          e=Object.assign(new Error('Another Codex process owns this chat. Your message was not sent.'),{code:'writerConflict'});
+          e=Object.assign(new Error('Another '+this.name+' process owns this chat. Your message was not sent.'),{code:'writerConflict'});
         }else if(noHistory(e)){
           t.attached=false;
           if(!t.turns.length)t.historyUnavailable=true;
-          e=new Error('Codex could not reopen this chat. Your draft is still here.');
+          e=new Error(this.name+' could not reopen this chat. Your draft is still here.');
         }
         t.error=e.message;
         throw e;
@@ -671,5 +681,5 @@
       if (t?.running) return this.rpc('turn/interrupt',{threadId:t.id,turnId:t.running});
     }
   }
-  globalThis.Watch = {Client,title,compact,basename,activity,itemDescription,userText,now,last,windows,contextPercent,countdown,mergeLimits};
+  globalThis.Watch = {Client,agentName,title,compact,basename,activity,itemDescription,userText,now,last,windows,contextPercent,countdown,mergeLimits};
 })();
